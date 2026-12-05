@@ -2354,9 +2354,9 @@ Apache License 2.0
 
 Used by:
   serde_spanned 1.1.3 (https://github.com/toml-rs/toml)
-  toml 1.2.1+spec-1.1.0 (https://github.com/toml-rs/toml)
+  toml 1.2.3+spec-1.1.0 (https://github.com/toml-rs/toml)
   toml_datetime 1.1.3+spec-1.1.0 (https://github.com/toml-rs/toml)
-  toml_parser 1.1.5+spec-1.1.0 (https://github.com/toml-rs/toml)
+  toml_parser 1.1.7+spec-1.1.0 (https://github.com/toml-rs/toml)
   toml_writer 1.2.0+spec-1.1.0 (https://github.com/toml-rs/toml)
 --------------------------------------------------------------------------------
 
@@ -4430,7 +4430,7 @@ Apache License 2.0
 
 Used by:
   accesskit 0.25.2 (https://github.com/AccessKit/accesskit)
-  anyhow 1.0.104 (https://github.com/dtolnay/anyhow)
+  anyhow 1.0.105 (https://github.com/dtolnay/anyhow)
   arboard 3.7.0 (https://github.com/1Password/arboard)
   color 0.3.3 (https://github.com/linebender/color)
   document-features 0.2.12 (https://github.com/slint-ui/document-features)
@@ -4451,7 +4451,7 @@ Used by:
   miniz_oxide 0.8.9 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
   miniz_oxide 0.9.1 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
   num-conv 0.2.2 (https://github.com/jhpratt/num-conv)
-  pin-project-lite 0.2.17 (https://github.com/taiki-e/pin-project-lite)
+  pin-project-lite 0.2.19 (https://github.com/taiki-e/pin-project-lite)
   proc-macro2 1.0.107 (https://github.com/dtolnay/proc-macro2)
   profiling 1.0.18 (https://github.com/aclysma/profiling)
   quote 1.0.47 (https://github.com/dtolnay/quote)
