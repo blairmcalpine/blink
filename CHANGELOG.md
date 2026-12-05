@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5](https://github.com/blairmcalpine/blink/compare/v0.0.4...v0.0.5) - 2026-12-05
+
+### Added
+
+- *(audio)* add output and input device selection and volume controls ([#24](https://github.com/blairmcalpine/blink/pull/24))
+
 ## [0.0.4](https://github.com/blairmcalpine/blink/compare/v0.0.3...v0.0.4) - 2026-11-26
 
 ### Added
