@@ -150,7 +150,8 @@ fn run_settings() -> ExitCode {
     // Starting at sign-in is a Windows feature; elsewhere there is no row.
     #[cfg(not(windows))]
     let autostart = None;
-    match blink_ui::run(&path, autostart) {
+    let audio_devices = query_audio_devices();
+    match blink_ui::run(&path, autostart, audio_devices) {
         Ok(blink_ui::Outcome::Saved) => {
             tracing::info!(path = %path.display(), "settings saved");
             ExitCode::SUCCESS
@@ -195,6 +196,57 @@ impl blink_ui::AutostartSetting for RunKey {
     fn write(&self, enabled: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(blink_sys::write_autostart(&self.exe, enabled)?)
     }
+}
+
+/// Lists active output and input endpoints once before opening the settings
+/// window. Runs only in the short-lived `--settings` process, never in the
+/// capture engine.
+#[cfg(windows)]
+fn query_audio_devices() -> blink_ui::AudioDevices {
+    let mut error = None;
+    let outputs = list_ui_devices(blink_audio::AudioDeviceKind::Output, &mut error);
+    let inputs = list_ui_devices(blink_audio::AudioDeviceKind::Input, &mut error);
+    blink_ui::AudioDevices {
+        outputs,
+        inputs,
+        error,
+    }
+}
+
+#[cfg(windows)]
+fn list_ui_devices(
+    kind: blink_audio::AudioDeviceKind,
+    first_error: &mut Option<String>,
+) -> Vec<blink_ui::AudioDevice> {
+    match blink_audio::list_devices(kind) {
+        // `blink-ui` defines its own plain `AudioDevice` type so it stays
+        // independent of the Windows FFI `blink-audio` crate.
+        Ok(devices) => devices
+            .into_iter()
+            .map(|device| blink_ui::AudioDevice {
+                id: device.id,
+                name: device.name,
+                is_default: device.is_default,
+                is_bluetooth_hands_free: device.is_bluetooth_hands_free,
+            })
+            .collect(),
+        Err(error) => {
+            tracing::warn!(
+                ?kind,
+                error = %ErrorChain(&error),
+                "cannot list audio devices for settings"
+            );
+            first_error.get_or_insert_with(|| "Could not list Windows audio devices.".to_owned());
+            Vec::new()
+        }
+    }
+}
+
+/// Audio device enumeration is Windows-only; elsewhere settings still opens
+/// with System default selectable.
+#[cfg(not(windows))]
+fn query_audio_devices() -> blink_ui::AudioDevices {
+    blink_ui::AudioDevices::default()
 }
 /// Tells the user the process crashed; release builds have no console.
 #[cfg(windows)]

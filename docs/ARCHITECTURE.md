@@ -145,40 +145,56 @@ clip spanning that point has an audio timestamp jump, which the muxer must
 handle (with an edit list or by starting the clip's audio after the jump), but
 a clip cut from the last few minutes never spans it in practice.
 
-### Microphone
+### Microphone and audio controls
 
-With **Record microphone** on (the default), the audio thread also captures the
-default recording device and mixes it into the same AAC track. The setting
-only applies while system audio is on; the settings window disables it
-otherwise, so a config that had audio off never starts recording the
-microphone on upgrade.
+With **Record microphone** on (the default), the audio thread also captures a
+recording device and mixes it into the same AAC track. The setting only applies
+while system audio is on; the settings window disables it otherwise, so a
+config that had audio off never starts recording the microphone on upgrade.
 
-- **Device role.** The `eConsole` default, what the user picked as "the
-  microphone" in Sound settings. This does not avoid Windows' communications
-  ducking (lowering other audio, the game included, during a call): that is
-  documented to key on a stream opened on whichever endpoint is the default
-  communications device, and on most PCs one microphone is both defaults.
+- **Device selection.** Both system audio (`audio_device`) and the microphone
+  (`mic_device`) default to `None`, which follows Windows' `eConsole` default
+  endpoint and rechecks once a second for default switches. Selecting a
+  specific endpoint saves its WASAPI ID (`IMMDevice::GetId`), opens it via
+  `IMMDeviceEnumerator::GetDevice` (verifying `DEVICE_STATE_ACTIVE` and data
+  flow direction), skips the per-second default check, and retries with backoff
+  if it is unplugged. Active endpoints are enumerated once when
+  `blink.exe --settings` starts (metadata only, no client activation), never in
+  the engine process. Note that using `eConsole` does not avoid Windows'
+  communications ducking (lowering other audio, the game included, during a
+  call): that is documented to key on a stream opened on whichever endpoint is
+  the default communications device, and on most PCs one microphone is both
+  defaults.
 - **Bluetooth headsets.** A Bluetooth headset's microphone exists only on
   its Hands-Free Profile endpoint, and opening that switches the headset
   from A2DP to HFP: all its playback, game audio included, turns into
   low-quality mono for as long as the stream runs. With the microphone on by
-  default that would degrade every Bluetooth user's game audio, so a default
-  recording endpoint whose `PKEY_Device_EnumeratorName` is `BTHHFENUM` (the
-  Windows Bluetooth hands-free audio enumerator) is never activated. The
-  property is read from the endpoint's property store, which opens nothing.
-  blink records desktop audio only, warns once, shows it in the tooltip, and
-  rechecks every second, so making a wired microphone the default picks it
-  up and switching back closes it again. It never falls back to a
-  microphone that is not the default.
+  default that would degrade every Bluetooth user's game audio, so when
+  following the Windows default, a recording endpoint whose
+  `PKEY_Device_EnumeratorName` is `BTHHFENUM` (the Windows Bluetooth
+  hands-free audio enumerator) is never activated. The property is read from
+  the endpoint's property store, which opens nothing. blink records desktop
+  audio only, warns once, shows it in the tooltip, and rechecks every second,
+  so making a wired microphone the default picks it up and switching back
+  closes it again. It never falls back to a microphone that is not the
+  default. Explicitly picking a Bluetooth hands-free output or microphone in
+  Settings shows a note about the quality trade-off and opens it as requested.
 - **Format.** Shared mode with `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`, the same
   as loopback, so WASAPI converts a mono or 44.1 kHz microphone to the 48 kHz
   stereo the encoder takes.
-- **Sync.** The microphone runs its own `Timeline` (the gap fill, slew, and
-  segment logic above), created on the desktop timeline's grid, so both emit
-  1024-frame chunks with identical timestamps. A mixer pairs chunks by
-  timestamp and sums them with unity gain through a soft clipper (transparent
-  up to -1 dBFS, a `tanh` knee above), skipped for a silent microphone chunk
-  so game audio stays bit-exact while nobody talks. Each source's clock drift
+- **Sync and volume.** The microphone runs its own `Timeline` (the gap fill,
+  slew, and segment logic above), created on the desktop timeline's grid, so
+  both emit 1024-frame chunks with identical timestamps. Both sources have
+  independent volume settings (`audio_volume`, `mic_volume`, `0..=200%`,
+  default `100%`), mapped to linear gain with a quadratic perceptual curve
+  `(percent / 100)^2` (`0%` muted, `50%` −12 dB, `100%` exact unity, `200%`
+  +12 dB). Setting `mic_volume` to `0%` skips opening the microphone endpoint
+  altogether so it adds no device wait or privacy prompt. A mixer pairs chunks
+  by timestamp and sums the scaled sources
+  through a soft clipper (transparent up to -1 dBFS, a `tanh` knee above). At
+  unity gain with no active microphone (off, silent, or muted), desktop audio
+  passes straight through bit-exact with no per-sample math; at `0%` a static
+  silent buffer is emitted. Each source's clock drift
   is slewed against QPC independently: each may drift up to the 20 ms slew
   threshold (briefly the 50 ms hard limit), so the two can be up to about
   twice that apart, but never drift apart over time. When the desktop
@@ -592,14 +608,16 @@ Win32 would be marginally lighter, but needs extensive `unsafe` code and is
 Windows-only.
 
 Settings exposed: output folder, clip length (seconds), hotkey, FPS,
-quality/bitrate, audio on/off, microphone on/off, the optional `stretch_to`,
-and the save sound on/off.
+quality/bitrate, audio on/off, output device and volume, microphone on/off,
+input device and volume, the optional `stretch_to`, and the save sound on/off.
 
 IPC: there is none beyond the file and the process exit. The settings process
 writes `%APPDATA%\blink\config.toml` atomically (write a temp file, then rename)
 and exits. The engine spawned it, so it waits for that child to exit and then
 reloads the config off the hot path. Changes to FPS, video or audio bitrate,
-audio on/off, microphone on/off (while audio is on), or `stretch_to` restart
+audio on/off, output device or volume (while audio is on), microphone on/off
+(while audio is on), input device or volume (while audio and microphone are on),
+or `stretch_to` restart
 the pipeline cleanly (capture, encoder, audio, and a fresh ring). The save
 hotkey is suspended while the window is open and registered again when it
 closes, so a new hotkey applies live; a new clip length swaps in a resized

@@ -27,6 +27,11 @@ mod app;
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
+mod audio;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
+)]
 mod autostart;
 #[expect(
     clippy::redundant_pub_crate,
@@ -42,6 +47,7 @@ mod keys;
 use std::cell::Cell;
 use std::path::Path;
 
+pub use audio::{AudioDevice, AudioDevices};
 pub use autostart::AutostartSetting;
 use blink_config::{Config, ConfigError};
 use eframe::egui;
@@ -77,7 +83,8 @@ pub enum UiError {
 /// save. This is `blink.exe --settings`.
 ///
 /// With `autostart`, the window also has a "Start blink when I sign in"
-/// checkbox, written on Save before the config.
+/// checkbox, written on Save before the config. `audio_devices` populates the
+/// output and input device drop-down menus (listed once before opening).
 ///
 /// Call this at most once per process, from the main thread: it starts the
 /// windowing event loop, which macOS requires on the main thread and winit
@@ -92,6 +99,7 @@ pub enum UiError {
 pub fn run(
     config_path: &Path,
     autostart: Option<&dyn AutostartSetting>,
+    audio_devices: AudioDevices,
 ) -> Result<Outcome, UiError> {
     let config = match Config::load_unvalidated(config_path) {
         Ok(config) => config,
@@ -111,7 +119,8 @@ pub fn run(
         centered: true,
         ..eframe::NativeOptions::default()
     };
-    let mut app = app::SettingsApp::new(config_path.to_owned(), config, &outcome);
+    let mut app = app::SettingsApp::new(config_path.to_owned(), config, &outcome)
+        .with_audio_devices(audio_devices);
     if let Some(setting) = autostart {
         app = app.with_autostart(setting);
     }

@@ -16,7 +16,7 @@ mod paths;
 mod resolution;
 
 pub use config::{
-    AUDIO_BITRATES_KBPS, CLIP_SECONDS_RANGE, Config, ConfigError, FPS_RANGE,
+    AUDIO_BITRATES_KBPS, AUDIO_VOLUME_RANGE, CLIP_SECONDS_RANGE, Config, ConfigError, FPS_RANGE,
     STRETCH_TO_DIMENSION_RANGE, VIDEO_BITRATE_KBPS_RANGE, ValidationError,
 };
 pub use hotkey::{Hotkey, HotkeyParseError, Key, Modifiers};

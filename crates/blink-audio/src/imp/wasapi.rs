@@ -1,5 +1,6 @@
-//! WASAPI shared-mode capture: loopback of the default render endpoint (the
-//! desktop audio), or the default recording endpoint (the microphone).
+//! WASAPI shared-mode capture: loopback of a render endpoint (the desktop
+//! audio), or a recording endpoint (the microphone), either the Windows
+//! `eConsole` default or a specific endpoint ID.
 //!
 //! Both use the `eConsole` role, the device Sound settings shows as the
 //! default, which is what users pick as "the microphone". Windows' automatic
@@ -48,27 +49,32 @@ use std::time::Duration;
 
 use blink_sys::ErrorChain;
 use tracing::debug;
-use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_EnumeratorName;
+use windows::Win32::Devices::FunctionDiscovery::{
+    PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName,
+};
 use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND, HANDLE, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
     AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, EDataFlow,
-    IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator, WAVE_FORMAT_PCM,
-    WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eCapture, eConsole, eRender,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
+    EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator, IMMEndpoint,
+    MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    WAVEFORMATEXTENSIBLE_0, eCapture, eConsole, eRender,
 };
 use windows::Win32::Media::KernelStreaming::{
     KSDATAFORMAT_SUBTYPE_PCM, SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT, WAVE_FORMAT_EXTENSIBLE,
 };
 use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToBSTR};
-use windows::Win32::System::Com::{CLSCTX_ALL, STGM_READ};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-use windows::core::{GUID, HRESULT, Owned, PCWSTR};
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, PCWSTR};
 
-use super::com::CoTaskMem;
+use super::com::{CoTaskMem, ComGuard};
 use super::{Context, Fault, has_flag};
+use crate::device::{AudioDevice, AudioDeviceKind, sort_devices};
 use crate::mic::is_hands_free_enumerator;
 use crate::pcm::SampleFormat;
 use crate::timeline::Packet;
@@ -101,9 +107,9 @@ pub(super) struct PacketInfo {
 /// Which endpoint a [`CaptureStream`] records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Source {
-    /// Loopback of the default render endpoint: what the desktop plays.
+    /// Loopback of a render endpoint: what the desktop plays.
     Desktop,
-    /// The default recording endpoint.
+    /// A recording endpoint.
     Microphone,
 }
 
@@ -130,6 +136,99 @@ impl Source {
     }
 }
 
+/// Which endpoint a [`CaptureStream`] targets: either the Windows default
+/// console endpoint (followed across default changes) or one specific
+/// endpoint ID chosen by the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum DeviceSelection {
+    /// Follow the Windows default console device.
+    Default,
+    /// Open only the endpoint with this WASAPI device ID.
+    Specific(String),
+}
+
+impl DeviceSelection {
+    pub(super) const fn is_default(&self) -> bool {
+        matches!(self, Self::Default)
+    }
+
+    pub(super) const fn id(&self) -> Option<&str> {
+        match self {
+            Self::Default => None,
+            Self::Specific(id) => Some(id.as_str()),
+        }
+    }
+
+    pub(super) fn from_option(id: Option<String>) -> Self {
+        id.map_or(Self::Default, Self::Specific)
+    }
+}
+
+/// Lists every active Windows audio endpoint of direction `kind`.
+///
+/// Reads only device metadata (endpoint ID, friendly name, and bus
+/// enumerator); it activates no audio clients, so Bluetooth headsets stay in
+/// A2DP mode. Intended for the short-lived settings process.
+///
+/// # Errors
+///
+/// Any COM or `MMDevice` error enumerating endpoints.
+pub fn list_devices(kind: AudioDeviceKind) -> Result<Vec<AudioDevice>, AudioError> {
+    let _com = ComGuard::init_for_query()?;
+    // SAFETY: COM is initialized on this thread (`_com`); creates an
+    // in-process object with no aggregation.
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+            .context("create the audio device enumerator")?;
+    let flow = match kind {
+        AudioDeviceKind::Output => eRender,
+        AudioDeviceKind::Input => eCapture,
+    };
+    let default_id = default_device_id(&enumerator, flow);
+    // SAFETY: plain COM call on a live enumerator with valid enum/flag args.
+    let collection = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }
+        .context("enumerate active audio endpoints")?;
+    // SAFETY: plain COM call on a live device collection.
+    let count = unsafe { collection.GetCount() }.context("count active audio endpoints")?;
+    let mut devices = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+    for index in 0..count {
+        // SAFETY: `index < count`, verified by `GetCount` above.
+        let device = match unsafe { collection.Item(index) } {
+            Ok(device) => device,
+            Err(error) => {
+                debug!(index, error = %ErrorChain(&error), "skipping unreadable audio endpoint");
+                continue;
+            }
+        };
+        let Ok(id_mem) = device_id(&device) else {
+            continue;
+        };
+        let id = String::from_utf16_lossy(id_mem.as_wide());
+        let (name, enumerator_name) = read_metadata(&device);
+        let is_default = default_id.as_deref() == Some(id.as_str());
+        let is_bluetooth_hands_free = enumerator_name
+            .as_deref()
+            .is_some_and(is_hands_free_enumerator);
+        devices.push(AudioDevice {
+            name: name.unwrap_or_else(|| id.clone()),
+            id,
+            is_default,
+            is_bluetooth_hands_free,
+        });
+    }
+    sort_devices(&mut devices);
+    Ok(devices)
+}
+
+/// The current default console endpoint ID for `flow`, or `None` if there is
+/// no default endpoint.
+fn default_device_id(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Option<String> {
+    // SAFETY: plain COM call on a live enumerator with valid enum arguments.
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }.ok()?;
+    let id = device_id(&device).ok()?;
+    Some(String::from_utf16_lossy(id.as_wide()))
+}
+
 /// A started capture stream on one endpoint. Stops on drop.
 pub(super) struct CaptureStream {
     source: Source,
@@ -138,6 +237,8 @@ pub(super) struct CaptureStream {
     format: SampleFormat,
     frame_bytes: usize,
     device_id: CoTaskMem<u16>,
+    /// Friendly name of the opened endpoint, for startup logging.
+    friendly_name: Option<String>,
     /// The endpoint's bus enumerator, read for microphones only.
     enumerator_name: Option<String>,
     // Declared last so the handle is closed after the client is released.
@@ -145,22 +246,27 @@ pub(super) struct CaptureStream {
 }
 
 impl CaptureStream {
-    /// Opens and starts capture of `source` on its current default console
-    /// endpoint. Returns `None`, without activating the endpoint, when the
-    /// default recording endpoint is a Bluetooth hands-free microphone:
-    /// opening it would switch the headset to its hands-free profile.
+    /// Opens and starts capture of `source` on `selection`. Returns `None`,
+    /// without activating the endpoint, when `source` is
+    /// [`Source::Microphone`], `selection` is [`DeviceSelection::Default`],
+    /// and the default recording endpoint is a Bluetooth hands-free
+    /// microphone: opening it would switch the headset to its hands-free
+    /// profile. An explicitly selected endpoint is opened as requested.
     pub(super) fn open(
         enumerator: &IMMDeviceEnumerator,
         source: Source,
+        selection: &DeviceSelection,
     ) -> Result<Option<Self>, AudioError> {
-        let device = default_device(enumerator, source)?;
-        let enumerator_name = match source {
-            Source::Desktop => None,
-            Source::Microphone => enumerator_name(&device),
+        let device = match selection {
+            DeviceSelection::Default => default_device(enumerator, source)?,
+            DeviceSelection::Specific(id) => selected_device(enumerator, source, id)?,
         };
-        if enumerator_name
-            .as_deref()
-            .is_some_and(is_hands_free_enumerator)
+        let (friendly_name, enumerator_name) = read_metadata(&device);
+        if source == Source::Microphone
+            && selection.is_default()
+            && enumerator_name
+                .as_deref()
+                .is_some_and(is_hands_free_enumerator)
         {
             return Ok(None);
         }
@@ -180,6 +286,7 @@ impl CaptureStream {
             format,
             frame_bytes: format.bytes_per_sample() * usize::from(CHANNELS),
             device_id,
+            friendly_name,
             enumerator_name,
             event,
         }))
@@ -190,9 +297,21 @@ impl CaptureStream {
         self.format
     }
 
+    /// Friendly name of the endpoint, if read.
+    pub(super) fn friendly_name(&self) -> Option<&str> {
+        self.friendly_name.as_deref()
+    }
+
     /// The endpoint's bus enumerator (`USB`, `HDAUDIO`, ...), if read.
     pub(super) fn enumerator_name(&self) -> Option<&str> {
         self.enumerator_name.as_deref()
+    }
+
+    /// Whether this stream opened a Bluetooth Hands-Free Profile endpoint.
+    pub(super) fn is_bluetooth_hands_free(&self) -> bool {
+        self.enumerator_name
+            .as_deref()
+            .is_some_and(is_hands_free_enumerator)
     }
 
     /// Whether the stream signals an event per period (otherwise it is polled).
@@ -318,38 +437,88 @@ fn default_device(
         .context(source.find_default())
 }
 
-/// The bus enumerator of the device behind `device` (`USB`, `HDAUDIO`,
-/// `BTHHFENUM`, ...), from the endpoint's property store, which reading does
-/// not activate the endpoint. `None`, logged at debug, if it cannot be read;
-/// the endpoint is then opened as usual.
-fn enumerator_name(device: &IMMDevice) -> Option<String> {
-    match read_enumerator_name(device) {
-        Ok(name) => Some(name),
-        Err(error) => {
-            debug!(error = %ErrorChain(&error), "cannot read the endpoint's enumerator name");
-            None
-        }
+/// Looks up one specific endpoint by WASAPI ID and checks that it matches
+/// `source`'s data flow and is currently active.
+fn selected_device(
+    enumerator: &IMMDeviceEnumerator,
+    source: Source,
+    id: &str,
+) -> Result<IMMDevice, AudioError> {
+    let wide = HSTRING::from(id);
+    // SAFETY: `wide` is a live NUL-terminated UTF-16 string owned for this call.
+    let device =
+        unsafe { enumerator.GetDevice(&wide) }.context("find the selected audio endpoint")?;
+    let endpoint: IMMEndpoint = device
+        .cast()
+        .context("query the selected audio endpoint interface")?;
+    // SAFETY: plain COM call on a live `IMMEndpoint`.
+    let flow = unsafe { endpoint.GetDataFlow() }.context("read the audio endpoint direction")?;
+    if flow != source.data_flow() {
+        return Err(AudioError::WrongDeviceFlow);
     }
+    // SAFETY: plain COM call on a live `IMMDevice`.
+    let state = unsafe { device.GetState() }.context("read the audio endpoint state")?;
+    if state != DEVICE_STATE_ACTIVE {
+        return Err(AudioError::DeviceInactive { state: state.0 });
+    }
+    Ok(device)
 }
 
-fn read_enumerator_name(device: &IMMDevice) -> Result<String, AudioError> {
+/// Reads the endpoint's friendly name and bus enumerator (`USB`, `HDAUDIO`,
+/// `BTHHFENUM`, ...) from the endpoint's property store, which activates
+/// nothing. Missing properties log at debug and return `None`.
+fn read_metadata(device: &IMMDevice) -> (Option<String>, Option<String>) {
     // SAFETY: plain COM call on a live device, asking for read-only access.
-    let store = unsafe { device.OpenPropertyStore(STGM_READ) }
-        .context("open the endpoint property store")?;
-    // SAFETY: the key is a reference to a constant that outlives the call;
+    let store = match unsafe { device.OpenPropertyStore(STGM_READ) } {
+        Ok(store) => store,
+        Err(error) => {
+            debug!(error = %ErrorChain(&error), "cannot open the endpoint property store");
+            return (None, None);
+        }
+    };
+    let friendly = match read_property_string(
+        &store,
+        &PKEY_Device_FriendlyName,
+        "read the endpoint friendly name",
+    ) {
+        Ok(name) if !name.is_empty() => Some(name),
+        Ok(_) => None,
+        Err(error) => {
+            debug!(error = %ErrorChain(&error), "cannot read the endpoint friendly name");
+            None
+        }
+    };
+    let enumerator = match read_property_string(
+        &store,
+        &PKEY_Device_EnumeratorName,
+        "read the endpoint enumerator name",
+    ) {
+        Ok(name) => Some(name),
+        Err(error) => {
+            debug!(error = %ErrorChain(&error), "cannot read the endpoint enumerator name");
+            None
+        }
+    };
+    (friendly, enumerator)
+}
+
+fn read_property_string(
+    store: &IPropertyStore,
+    key: &windows::Win32::Foundation::PROPERTYKEY,
+    context: &'static str,
+) -> Result<String, AudioError> {
+    // SAFETY: `key` is a reference to a constant that outlives the call;
     // the returned PROPVARIANT is owned by this function.
-    let mut value = unsafe { store.GetValue(&PKEY_Device_EnumeratorName) }
-        .context("read the endpoint enumerator name")?;
+    let mut value = unsafe { store.GetValue(key) }.context(context)?;
     // SAFETY: `value` is a PROPVARIANT initialized by `GetValue`, which the
     // call only reads; the returned BSTR is owned and freed on drop.
-    let name = unsafe { PropVariantToBSTR(&raw const value) }
-        .context("convert the endpoint enumerator name");
+    let text = unsafe { PropVariantToBSTR(&raw const value) }.context(context);
     // SAFETY: `value` was initialized by `GetValue` and is not used after
     // being cleared, which frees any string it holds.
     if let Err(error) = unsafe { PropVariantClear(&raw mut value) } {
         debug!(error = %ErrorChain(&error), "PropVariantClear failed");
     }
-    Ok(name?.to_string())
+    Ok(text?.to_string())
 }
 
 fn device_id(device: &IMMDevice) -> Result<CoTaskMem<u16>, AudioError> {
@@ -419,14 +588,16 @@ pub(super) fn is_access_denied(error: &AudioError) -> bool {
     matches!(error, AudioError::Windows { source, .. } if source.code() == E_ACCESSDENIED)
 }
 
-/// Whether `error` is `E_NOTFOUND`: there is no endpoint of the kind asked
-/// for.
+/// Whether `error` indicates no usable endpoint (either `E_NOTFOUND` or a
+/// selected endpoint that is currently unplugged or disabled).
 pub(super) fn is_not_found(error: &AudioError) -> bool {
-    matches!(
-        error,
-        AudioError::Windows { source, .. }
-            if source.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0)
-    )
+    match error {
+        AudioError::DeviceInactive { .. } => true,
+        AudioError::Windows { source, .. } => {
+            source.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0)
+        }
+        _ => false,
+    }
 }
 
 fn activate(device: &IMMDevice) -> Result<IAudioClient, AudioError> {
