@@ -1,37 +1,35 @@
 ## Summary
 
-<!-- What does this change do, in a sentence or two? -->
+<!-- What changed? -->
 
 ## Why
 
-<!-- The problem this solves, or the design decision it implements. Link related issues. -->
+<!-- Problem or design decision; link related issues. -->
 
 ## Checklist
 
-- [ ] `just check` passes locally
-- [ ] Every new `unsafe` block has a `// SAFETY:` comment explaining why it is sound
-- [ ] Hot-path changes include before-and-after benchmark numbers per `docs/BENCHMARKING.md` (capture, color conversion, encode, ring, muxing, thread priorities)
-- [ ] No `unwrap`, `expect`, or `panic` outside tests, and no new `#[allow]`
-- [ ] Windows-specific code is behind `#[cfg(windows)]`
-- [ ] Docs and `CHANGELOG.md` updated if behavior or design changed
+- [ ] `just check` passes locally.
+- [ ] New `unsafe` blocks explain soundness with `// SAFETY:`.
+- [ ] No `unwrap`, `expect`, or `panic` outside tests; no new `#[allow]`.
+- [ ] Windows code is gated by `#[cfg(windows)]`.
+- [ ] Docs and `CHANGELOG.md` cover behavior or design changes.
+- [ ] Hot-path changes include before/after benchmarks below.
 
 ## Benchmark numbers
 
-<!-- Required for hot-path changes. Paste the results table from docs/BENCHMARKING.md. -->
+<!-- Paste results from docs/BENCHMARKING.md for capture, color conversion, encode, ring, muxing, thread priority, or per-frame allocation changes. -->
 
 ## Manual smoke test
 
-Hosted CI runners have no NVIDIA GPU, so the following must be checked on real
-hardware. Check only what this change can plausibly affect, but check it for any
-capture, encode, audio, or mux change.
+For capture, encode, audio, or mux changes, run affected checks on hardware;
+hosted CI has no NVIDIA GPU.
 
-- [ ] Blink starts on Windows 10 or 11 with an NVIDIA GPU and reports the encoder as available
-- [ ] A hotkey press saves a clip to the configured folder
-- [ ] The saved clip plays end to end with both video and audio in sync
-- [ ] No dropped or duplicated audio, and no audio drift across a long clip
-- [ ] CS2 fullscreen at a stretched 4:3 resolution, alt-tab out and back twice, save a clip, confirm it plays and (with `stretch_to` set) displays stretched
-- [ ] In-game FPS impact is within a few percent of baseline, or matches the numbers reported above
-- [ ] Nothing unexpected in the log, and nothing logged from the hot path at a default-enabled level
+- [ ] Windows 10 or 11 with NVIDIA: blink starts and reports the encoder available.
+- [ ] Hotkey saves to the configured folder; the full clip plays in sync.
+- [ ] A long clip has no dropped or duplicated audio or drift.
+- [ ] Fullscreen CS2 at stretched 4:3: alt-tab out and back twice, save, and verify playback and stretch (with `stretch_to`).
+- [ ] FPS is within a few percent of baseline or matches the reported results.
+- [ ] No unexpected logs or hot-path logs at default-enabled levels.
 
 ### Environment
 

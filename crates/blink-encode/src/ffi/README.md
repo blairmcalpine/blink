@@ -1,9 +1,8 @@
 # NVENC bindings
 
-`mod.rs` holds hand-written Rust declarations for the part of the NVIDIA Video
-Encoder API that blink calls. Nothing is generated at build time, so the build
-needs no libclang, and no NVIDIA code or binary is vendored: `nvEncodeAPI64.dll`
-comes from the user's installed driver at runtime.
+`mod.rs` declares only the NVENC calls blink uses. No build-time generation,
+libclang, or vendored NVIDIA code or binaries; `nvEncodeAPI64.dll` loads from
+the installed driver at runtime.
 
 ## Source
 
@@ -16,14 +15,12 @@ comes from the user's installed driver at runtime.
 - Minimum driver (from that repository's README): 531.61 on Windows,
   530.41.03 on Linux
 
-API 12.1 was chosen because it covers every NVENC feature blink uses and runs on
-any driver from April 2023 onward. The driver reports its maximum supported API
-version and blink refuses to start on anything older than 12.1.
+API 12.1 covers all required features and drivers from April 2023 onward.
+blink refuses to start if the driver's reported maximum API is below 12.1.
 
 ## License
 
-The header is not covered by the Video Codec SDK license agreement. It carries
-its own MIT notice, which states it applies to that header file only:
+The header carries this header-only MIT notice, not the Video Codec SDK license:
 
 ```text
 Copyright (c) 2010-2023 NVIDIA Corporation
@@ -52,25 +49,19 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ## How the layouts were checked
 
-Every struct is transcribed in full, reserved fields included. Its size and the
-offsets of the fields blink uses are asserted at compile time in `mod.rs`. The
-expected numbers come from:
+`mod.rs` transcribes full structs, including reserved fields, and asserts sizes
+and used field offsets at compile time. Expected values come from:
 
 ```sh
 clang --target=x86_64-pc-windows-msvc -fsyntax-only \
   -Xclang -fdump-record-layouts-complete layouts.c
 ```
 
-where `layouts.c` includes the header (with a two-line `windows.h` stub
-defining `GUID` and `RECT`) and declares one variable of each struct. The same
-header compiled for the host with `offsetof`/`sizeof` gives identical numbers,
-and the struct version macros (`NV_ENC_*_VER`) were printed from that build;
-the unit tests compare against them.
+`layouts.c` includes the header, stubs `windows.h` in two lines (`GUID` and
+`RECT`), and declares a variable per struct. Host `offsetof`/`sizeof` agree;
+unit tests compare `NV_ENC_*_VER` values printed by that build. `mod.rs` documents
+simplifications that preserve size and alignment.
 
-Deliberate simplifications (sizes and alignments unchanged) are listed in the
-module docs of `mod.rs`.
-
-To move to a newer API version, re-transcribe from the matching
-`nv-codec-headers` tag, rerun the layout dump, and update the assertions. Struct
-versions and layouts change between minor versions (12.2 changed several), so
-do not just bump the version constants.
+For an API bump, re-transcribe from the matching `nv-codec-headers` tag, rerun
+the dump, and update assertions. Minor releases can change layouts and struct
+versions (e.g. 12.2); updating version constants alone is insufficient.
