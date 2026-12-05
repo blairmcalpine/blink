@@ -23,12 +23,15 @@ const CAN_BROWSE: bool = cfg!(any(windows, target_os = "macos"));
 /// The window's width, in points. Its height follows the form.
 const WINDOW_WIDTH: f32 = 460.0;
 
+/// Shared label column width, in points, across all sections.
+const LABEL_COLUMN_WIDTH: f32 = 110.0;
+
 /// Fixed width for the audio device drop-down menus so long Windows endpoint
 /// names truncate cleanly without stretching the grid column.
 const DEVICE_MENU_WIDTH: f32 = 280.0;
 
 /// The size the window opens at, before the first frame measures the form.
-pub(crate) const INITIAL_SIZE: [f32; 2] = [WINDOW_WIDTH, 390.0];
+pub(crate) const INITIAL_SIZE: [f32; 2] = [WINDOW_WIDTH, 465.0];
 
 /// Something the window asks of its host after a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +88,6 @@ impl<'a> SettingsApp<'a> {
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         self.record_keys(ui.ctx());
         let errors = Errors::of(&self.draft.to_config());
-        let mut request = None;
 
         let actions = egui::Panel::bottom("actions").show(ui, |ui| {
             ui.add_space(6.0);
@@ -113,28 +115,31 @@ impl<'a> SettingsApp<'a> {
 
         let frame = egui::Frame::central_panel(ui.style());
         let margin = frame.inner_margin.bottomf();
-        let form = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            egui::Grid::new("settings")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    if self.fields(ui, &errors) {
-                        request = Some(Request::Browse);
-                    }
-                })
-                .response
-                .rect
-        });
+        let form = egui::CentralPanel::default()
+            .frame(frame)
+            .show(ui, |ui| ui.scope(|ui| self.fields(ui, &errors)));
 
         fit_height(
             ui.ctx(),
-            form.inner.bottom() + margin + actions.response.rect.height(),
+            form.inner.response.rect.bottom() + margin + actions.response.rect.height(),
         );
-        request
+        form.inner.inner.then_some(Request::Browse)
     }
 
-    /// Lays out the form rows. Returns whether Browse was clicked.
+    /// Lays out the form sections. Returns whether Browse was clicked.
     fn fields(&mut self, ui: &mut egui::Ui, errors: &Errors) -> bool {
+        let browse = section(ui, "Clips", |ui| self.clip_fields(ui, errors));
+        ui.separator();
+        section(ui, "Video", |ui| self.video_fields(ui, errors));
+        ui.separator();
+        section(ui, "Audio", |ui| self.audio_fields(ui, errors));
+        ui.separator();
+        section(ui, "General", |ui| self.general_fields(ui));
+        browse
+    }
+
+    /// Lays out the clip settings. Returns whether Browse was clicked.
+    fn clip_fields(&mut self, ui: &mut egui::Ui, errors: &Errors) -> bool {
         let draft = &mut self.draft;
         let mut browse = false;
 
@@ -168,7 +173,12 @@ impl<'a> SettingsApp<'a> {
                 }
             }
         });
+        browse
+    }
 
+    /// Lays out the video settings.
+    fn video_fields(&mut self, ui: &mut egui::Ui, errors: &Errors) {
+        let draft = &mut self.draft;
         row(ui, "Frame rate", errors.fps.as_deref(), |ui| {
             menu(ui, "fps", &mut draft.fps, &self.fps_options, "fps");
         });
@@ -178,9 +188,6 @@ impl<'a> SettingsApp<'a> {
             ui.add(number(&mut draft.video_bitrate_kbps, range, 100.0).suffix(" kbit/s"));
         });
 
-        self.audio_fields(ui, errors);
-
-        let draft = &mut self.draft;
         row(ui, "Stretch to", errors.stretch_to.as_deref(), |ui| {
             ui.checkbox(&mut draft.stretch_enabled, "On");
             ui.add_enabled_ui(draft.stretch_enabled, |ui| {
@@ -190,9 +197,15 @@ impl<'a> SettingsApp<'a> {
                 ui.add(number(&mut draft.stretch.height, range, 1.0));
             });
         });
+    }
 
-        row(ui, "Sound", None, |ui| {
-            ui.checkbox(&mut draft.save_sound, "Play a sound when a clip is saved");
+    /// Lays out app-wide settings, including Startup when supported.
+    fn general_fields(&mut self, ui: &mut egui::Ui) {
+        row(ui, "Save sound", None, |ui| {
+            ui.checkbox(
+                &mut self.draft.save_sound,
+                "Play a sound when a clip is saved",
+            );
         });
         if let Some(toggle) = &mut self.autostart {
             let error = toggle.error();
@@ -208,15 +221,13 @@ impl<'a> SettingsApp<'a> {
                 note_row(ui, note);
             }
         }
-
-        browse
     }
 
     /// Lays out the system audio and microphone rows.
     fn audio_fields(&mut self, ui: &mut egui::Ui, errors: &Errors) {
         let draft = &mut self.draft;
         let devices_known = self.audio_devices.error.is_none();
-        row(ui, "Audio", errors.audio_bitrate.as_deref(), |ui| {
+        row(ui, "System audio", errors.audio_bitrate.as_deref(), |ui| {
             ui.checkbox(&mut draft.audio_enabled, "Record system audio");
             ui.add_enabled_ui(draft.audio_enabled, |ui| {
                 let bitrate = &mut draft.audio_bitrate_kbps;
@@ -411,6 +422,18 @@ fn fit_height(ctx: &egui::Context, height: f32) {
             height,
         )));
     }
+}
+
+/// A full-width heading above a grid that shares its label column width with
+/// the other sections.
+fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.heading(title);
+    egui::Grid::new(title)
+        .num_columns(2)
+        .min_col_width(LABEL_COLUMN_WIDTH)
+        .spacing([12.0, 5.0])
+        .show(ui, add)
+        .inner
 }
 
 /// One labelled grid row, with the field's error on a row of its own below.
@@ -910,6 +933,53 @@ mod tests {
         let viewport = output.viewport_output.get(&egui::ViewportId::ROOT).unwrap();
         assert_eq!(viewport.repaint_delay, std::time::Duration::MAX);
         assert!(viewport.commands.is_empty(), "{:?}", viewport.commands);
+    }
+
+    #[test]
+    fn settings_draw_in_section_order_with_aligned_controls() {
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = Cell::new(Outcome::Cancelled);
+        let fake = Fake::new(Autostart::On);
+        let mut app = SettingsApp::new(config(&dir), sample(), &outcome).with_autostart(&fake);
+        let (_, output) = settle(&egui::Context::default(), &mut app);
+        let position = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing label: {label}"))
+        };
+        let rows = [
+            "Clips",
+            "Output folder",
+            "Clip length",
+            "Hotkey",
+            "Video",
+            "Frame rate",
+            "Video bitrate",
+            "Stretch to",
+            "Audio",
+            "System audio",
+            "Output device",
+            "Output volume",
+            "Microphone",
+            "Input device",
+            "Input volume",
+            "General",
+            "Save sound",
+            "Startup",
+        ];
+        for &[above, below] in rows.array_windows() {
+            assert!(position(above).y < position(below).y, "{above} vs {below}");
+        }
+
+        let control_x = position("On").x;
+        for label in ["Record system audio", "Play a sound when a clip is saved"] {
+            assert!((position(label).x - control_x).abs() < 1.0, "{label}");
+        }
     }
 
     #[test]
