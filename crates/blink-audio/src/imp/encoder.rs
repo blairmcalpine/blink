@@ -37,7 +37,7 @@ use crate::asc::{self, AscInfo};
 use crate::pcm;
 use crate::pts_queue::PtsQueue;
 use crate::timeline::{CHUNK_BYTES, Chunk, frames_to_ticks};
-use crate::{AudioConfig, AudioError, AudioSink, CHANNELS, PACKET_DURATION, SAMPLE_RATE};
+use crate::{AacBitrate, AudioError, AudioSink, CHANNELS, PACKET_DURATION, SAMPLE_RATE};
 
 /// Input and output stream ID. The AAC encoder has fixed streams numbered
 /// from zero (`GetStreamIDs` returns `E_NOTIMPL`).
@@ -85,9 +85,9 @@ pub(super) struct AacEncoder {
 }
 
 impl AacEncoder {
-    /// Creates and configures the encoder for `config.bitrate`.
-    pub(super) fn new(config: AudioConfig) -> Result<Self, AudioError> {
-        let avg_bytes_per_second = config.bitrate.avg_bytes_per_second();
+    /// Creates and configures the encoder for `bitrate`.
+    pub(super) fn new(bitrate: AacBitrate) -> Result<Self, AudioError> {
+        let avg_bytes_per_second = bitrate.avg_bytes_per_second();
         // SAFETY: COM is initialized on this thread (`MediaRuntime`); creates an
         // in-process object with no aggregation.
         let transform: IMFTransform =
@@ -533,7 +533,7 @@ mod tests {
     #[test]
     fn encodes_a_tone() {
         let _runtime = MediaRuntime::init().unwrap();
-        let mut encoder = AacEncoder::new(AudioConfig::default()).unwrap();
+        let mut encoder = AacEncoder::new(AacBitrate::default()).unwrap();
         assert_eq!(encoder.format().audio_specific_config, [0x11, 0x90]);
 
         let (tx, rx) = mpsc::channel();

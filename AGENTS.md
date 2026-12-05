@@ -1,38 +1,24 @@
 # AGENTS.md
 
-blink is a Windows game-clip recorder: DXGI Desktop Duplication feeds NVENC
-directly on the GPU, encoded packets sit in a ring buffer, and a hotkey cuts the
-last N seconds into an MP4 without re-encoding. The primary goal is minimal
-in-game FPS loss. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before
-changing capture, encode, ring, or mux code.
+blink records Windows game clips with minimal in-game FPS loss. Read
+[Architecture](docs/ARCHITECTURE.md) before changing capture, encode, ring, or mux.
 
 ## Layout
 
-| Crate | Role | `unsafe` |
-| --- | --- | --- |
-| `crates/blink-app` | Binary: hotkey, config, wiring, `tracing` setup | forbidden |
-| `crates/blink-ring` | Encoded-packet ring buffer, tested under Miri | forbidden |
-| `crates/blink-mux` | MP4 muxing | forbidden |
-| `crates/blink-config` | Shared config types + load/save | forbidden |
-| `crates/blink-ui` | egui/eframe settings window (`--settings`) | forbidden |
-| `crates/blink-capture` | DXGI Desktop Duplication (Windows FFI) | allowed, documented |
-| `crates/blink-audio` | WASAPI loopback + AAC MFT (Windows FFI) | allowed, documented |
-| `crates/blink-encode` | NVENC (Windows FFI) | allowed, documented |
-| `crates/blink-sys` | QPC clock, thread priority, single instance, message pump, save sound playback, start at sign-in (Windows FFI); portable `Backoff`, `ErrorChain`, file renames | allowed, documented |
+All crates live under `crates/`; see [crate roles and unsafe policy](docs/ARCHITECTURE.md#crate-layout-and-unsafe-policy).
 
 ## Commands
 
-- `just check`: everything CI runs. Run it before you finish; it must pass.
+- Run `just check` (CI checks) before finishing; it must pass.
 - `just fmt`, `just lint` (host + Windows clippy via `cargo xwin`), `just test`,
   `just miri`, `just deny`, `just doc`, `just machete`.
-- `just notices` regenerates `THIRD-PARTY-NOTICES.txt` after dependency
-  changes; `just check` fails if it is stale. `just icon` does the same for
-  `crates/blink-app/assets/blink.ico` after tray icon changes.
-- PR titles are Conventional Commits (`feat: ...`, `fix(capture): ...`);
-  release-plz versions releases from them (see CONTRIBUTING.md, Releasing).
+- After dependency changes, run `just notices` for `THIRD-PARTY-NOTICES.txt`;
+  after tray drawing changes, run `just icon` for `crates/blink-app/assets/blink.ico`.
+  Stale notices or icon fail `just check`. See [recipes](CONTRIBUTING.md#recipes).
+- Use Conventional Commit PR titles (`feat: ...`, `fix(capture): ...`) for
+  release-plz versioning; see [Releasing](CONTRIBUTING.md#releasing).
 
-The toolchain is pinned in `rust-toolchain.toml`. Do not change it, the lint
-table, or `clippy.toml` to make code pass.
+Do not change `rust-toolchain.toml`, the lint table, or `clippy.toml` to make code pass.
 
 ## Hard rules
 

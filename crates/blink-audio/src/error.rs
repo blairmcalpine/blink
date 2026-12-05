@@ -27,6 +27,19 @@ pub enum AudioError {
         /// The output that was missing.
         what: &'static str,
     },
+    /// The selected endpoint exists in Windows' device registry but is not
+    /// currently active (for example unplugged or disabled).
+    #[cfg(windows)]
+    #[error("selected audio endpoint is not active (state {state:#x})")]
+    DeviceInactive {
+        /// `DEVICE_STATE_*` bitmask reported by `IMMDevice::GetState`.
+        state: u32,
+    },
+    /// The selected endpoint has the wrong direction (for example an output
+    /// device ID configured as the microphone).
+    #[cfg(windows)]
+    #[error("selected audio endpoint has the wrong data flow direction")]
+    WrongDeviceFlow,
     /// The QPC clock could not be read.
     #[cfg(windows)]
     #[error(transparent)]

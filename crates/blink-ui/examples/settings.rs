@@ -44,7 +44,38 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let autostart = InMemory(Cell::new(Autostart::On));
-    match blink_ui::run(&path, Some(&autostart)) {
+    let audio_devices = blink_ui::AudioDevices {
+        outputs: vec![
+            blink_ui::AudioDevice {
+                id: "{0.0.0.00000000}.{speakers}".to_owned(),
+                name: "Speakers (Realtek Audio)".to_owned(),
+                is_default: true,
+                is_bluetooth_hands_free: false,
+            },
+            blink_ui::AudioDevice {
+                id: "{0.0.0.00000000}.{headset}".to_owned(),
+                name: "Headphones (HyperX Cloud II)".to_owned(),
+                is_default: false,
+                is_bluetooth_hands_free: false,
+            },
+        ],
+        inputs: vec![
+            blink_ui::AudioDevice {
+                id: "{0.0.1.00000000}.{usb-mic}".to_owned(),
+                name: "Microphone (HyperX QuadCast)".to_owned(),
+                is_default: true,
+                is_bluetooth_hands_free: false,
+            },
+            blink_ui::AudioDevice {
+                id: "{0.0.1.00000000}.{bt-hfp}".to_owned(),
+                name: "Headset (WH-1000XM5 Hands-Free)".to_owned(),
+                is_default: false,
+                is_bluetooth_hands_free: true,
+            },
+        ],
+        error: None,
+    };
+    match blink_ui::run(&path, Some(&autostart), audio_devices) {
         Ok(outcome) => {
             tracing::info!(?outcome, path = %path.display(), "done");
             ExitCode::SUCCESS

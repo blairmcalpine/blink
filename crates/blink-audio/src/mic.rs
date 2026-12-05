@@ -6,15 +6,15 @@
 /// audio keeps recording, and the thread keeps retrying with backoff.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum MicState {
-    /// Not recorded: turned off in the settings, or audio capture is not
-    /// running.
+    /// Not recorded: turned off or muted in the settings, or audio capture is
+    /// not running.
     #[default]
     Off,
-    /// Looking for the default recording device.
+    /// Looking for the configured (or default) recording device.
     Starting,
     /// Recording, mixed into the clip audio.
     Recording,
-    /// There is no recording device.
+    /// The configured (or default) recording device is not present or active.
     NotFound,
     /// The Windows privacy settings deny desktop apps the microphone.
     Denied,

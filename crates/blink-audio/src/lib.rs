@@ -1,12 +1,13 @@
 //! WASAPI loopback and microphone audio capture for blink.
 //!
-//! [`AudioCapture`] owns one audio thread. It captures what the default render
-//! endpoint plays through WASAPI loopback and, unless turned off, the default
-//! recording endpoint (the microphone), keeps a sample clock for each anchored
-//! to the shared QPC timeline (100 ns ticks), fills silent gaps with digital
-//! silence so the stream never stalls, mixes the microphone into the desktop
-//! audio, and encodes one AAC-LC track (48 kHz, stereo, raw frames without
-//! ADTS) with the Media Foundation encoder that ships with Windows.
+//! [`AudioCapture`] owns one audio thread. It captures a render endpoint
+//! (the Windows default or a configured device) through WASAPI loopback and,
+//! unless turned off or muted, a recording endpoint (the microphone), keeps a
+//! sample clock for each anchored to the shared QPC timeline (100 ns ticks),
+//! fills silent gaps with digital silence so the stream never stalls, scales
+//! and mixes the microphone into the desktop audio, and encodes one AAC-LC
+//! track (48 kHz, stereo, raw frames without ADTS) with the Media Foundation
+//! encoder that ships with Windows.
 //! On Windows, `AudioCapture::mic_state` reports the [`MicState`]. Every encoded frame reaches an [`AudioSink`] together with its
 //! [`PacketMeta`](blink_ring::media::PacketMeta); the stream's
 //! [`AudioFormat`](blink_ring::media::AudioFormat) is available from
@@ -28,6 +29,7 @@ use blink_ring::media::Timestamp;
 )]
 mod asc;
 mod config;
+mod device;
 mod error;
 mod mic;
 #[cfg(any(windows, test))]
@@ -61,10 +63,13 @@ mod imp;
 #[cfg(not(windows))]
 mod stub;
 
-pub use config::{AacBitrate, AudioConfig, UnsupportedBitrate};
+pub use config::{
+    AacBitrate, AudioConfig, UnsupportedBitrate, UnsupportedVolume, VOLUME_RANGE, Volume,
+};
+pub use device::{AudioDevice, AudioDeviceKind};
 pub use error::AudioError;
 #[cfg(windows)]
-pub use imp::AudioCapture;
+pub use imp::{AudioCapture, list_devices};
 pub use mic::MicState;
 pub use sink::AudioSink;
 #[cfg(not(windows))]

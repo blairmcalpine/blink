@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 
 use blink_config::{
-    AUDIO_BITRATES_KBPS, CLIP_SECONDS_RANGE, Config, FPS_RANGE, Hotkey, Key, Resolution,
-    STRETCH_TO_DIMENSION_RANGE, VIDEO_BITRATE_KBPS_RANGE, ValidationError,
+    AUDIO_BITRATES_KBPS, AUDIO_VOLUME_RANGE, CLIP_SECONDS_RANGE, Config, FPS_RANGE, Hotkey, Key,
+    Resolution, STRETCH_TO_DIMENSION_RANGE, VIDEO_BITRATE_KBPS_RANGE, ValidationError,
 };
 
 /// Frame rates offered in the frame-rate menu.
@@ -33,8 +33,16 @@ pub(crate) struct Draft {
     pub(crate) video_bitrate_kbps: u32,
     pub(crate) audio_enabled: bool,
     pub(crate) audio_bitrate_kbps: u32,
+    /// Selected output device ID, or `None` for System default.
+    pub(crate) audio_device: Option<String>,
+    /// System audio volume percentage (`0..=200`).
+    pub(crate) audio_volume: u32,
     /// Kept while audio is off, which disables its checkbox.
     pub(crate) mic_enabled: bool,
+    /// Selected microphone device ID, or `None` for System default.
+    pub(crate) mic_device: Option<String>,
+    /// Microphone volume percentage (`0..=200`).
+    pub(crate) mic_volume: u32,
     pub(crate) stretch_enabled: bool,
     /// Kept while stretching is off, so toggling it back restores the size.
     pub(crate) stretch: Resolution,
@@ -43,6 +51,7 @@ pub(crate) struct Draft {
 
 impl Draft {
     pub(crate) fn from_config(config: &Config) -> Self {
+        let mic_active = config.audio_enabled && config.mic_enabled;
         Self {
             output_dir: config.output_dir.display().to_string(),
             clip_seconds: config.clip_seconds,
@@ -54,7 +63,11 @@ impl Draft {
                 config.audio_enabled,
                 config.audio_bitrate_kbps,
             ),
+            audio_device: device_to_save(config.audio_enabled, config.audio_device.as_deref()),
+            audio_volume: volume_to_save(config.audio_enabled, config.audio_volume),
             mic_enabled: config.mic_enabled,
+            mic_device: device_to_save(mic_active, config.mic_device.as_deref()),
+            mic_volume: volume_to_save(mic_active, config.mic_volume),
             stretch_enabled: config.stretch_to.is_some(),
             stretch: config.stretch_to.unwrap_or(DEFAULT_STRETCH),
             save_sound: config.save_sound,
@@ -64,6 +77,7 @@ impl Draft {
     /// The config this draft would save. It may still be invalid; see
     /// [`Errors::of`].
     pub(crate) fn to_config(&self) -> Config {
+        let mic_active = self.audio_enabled && self.mic_enabled;
         Config {
             output_dir: PathBuf::from(self.output_dir.trim()),
             clip_seconds: self.clip_seconds,
@@ -72,7 +86,11 @@ impl Draft {
             video_bitrate_kbps: self.video_bitrate_kbps,
             audio_enabled: self.audio_enabled,
             audio_bitrate_kbps: audio_bitrate_to_save(self.audio_enabled, self.audio_bitrate_kbps),
+            audio_device: device_to_save(self.audio_enabled, self.audio_device.as_deref()),
+            audio_volume: volume_to_save(self.audio_enabled, self.audio_volume),
             mic_enabled: self.mic_enabled,
+            mic_device: device_to_save(mic_active, self.mic_device.as_deref()),
+            mic_volume: volume_to_save(mic_active, self.mic_volume),
             stretch_to: self.stretch_enabled.then_some(self.stretch),
             save_sound: self.save_sound,
         }
@@ -87,6 +105,26 @@ fn audio_bitrate_to_save(audio_enabled: bool, kbps: u32) -> u32 {
         kbps
     } else {
         Config::default().audio_bitrate_kbps
+    }
+}
+
+/// While a volume control is disabled, an out-of-range value from a hand-edited
+/// file falls back to 100% instead of blocking Save on a disabled field.
+fn volume_to_save(enabled: bool, volume: u32) -> u32 {
+    if enabled || AUDIO_VOLUME_RANGE.contains(&volume) {
+        volume
+    } else {
+        Config::default().audio_volume
+    }
+}
+
+/// While a device picker is disabled, a blank ID from a hand-edited file falls
+/// back to `None` (System default) instead of blocking Save; a valid ID is
+/// preserved so re-enabling restores it.
+fn device_to_save(enabled: bool, device: Option<&str>) -> Option<String> {
+    match device {
+        Some(id) if !enabled && id.trim().is_empty() => None,
+        other => other.map(ToOwned::to_owned),
     }
 }
 
@@ -112,6 +150,10 @@ pub(crate) struct Errors {
     pub(crate) fps: Option<String>,
     pub(crate) video_bitrate: Option<String>,
     pub(crate) audio_bitrate: Option<String>,
+    pub(crate) audio_device: Option<String>,
+    pub(crate) audio_volume: Option<String>,
+    pub(crate) mic_device: Option<String>,
+    pub(crate) mic_volume: Option<String>,
     pub(crate) stretch_to: Option<String>,
     /// Errors that belong to no single field, for the status line.
     pub(crate) other: Vec<String>,
@@ -150,6 +192,16 @@ impl Errors {
                     &mut out.audio_bitrate,
                     "Choose one of the listed bitrates.".to_owned(),
                 ),
+                ValidationError::EmptyAudioDevice => (
+                    &mut out.audio_device,
+                    "Choose a device or System default.".to_owned(),
+                ),
+                ValidationError::AudioVolume(_) => (&mut out.audio_volume, volume_message()),
+                ValidationError::EmptyMicDevice => (
+                    &mut out.mic_device,
+                    "Choose a device or System default.".to_owned(),
+                ),
+                ValidationError::MicVolume(_) => (&mut out.mic_volume, volume_message()),
                 ValidationError::StretchTo(_) => (
                     &mut out.stretch_to,
                     format!(
@@ -175,6 +227,10 @@ impl Errors {
             && self.fps.is_none()
             && self.video_bitrate.is_none()
             && self.audio_bitrate.is_none()
+            && self.audio_device.is_none()
+            && self.audio_volume.is_none()
+            && self.mic_device.is_none()
+            && self.mic_volume.is_none()
             && self.stretch_to.is_none()
             && self.other.is_empty()
     }
@@ -182,6 +238,14 @@ impl Errors {
 
 fn range_message(range: &std::ops::RangeInclusive<u32>, unit: &str) -> String {
     format!("Must be {} to {} {unit}.", range.start(), range.end())
+}
+
+fn volume_message() -> String {
+    format!(
+        "Must be {} to {}%.",
+        AUDIO_VOLUME_RANGE.start(),
+        AUDIO_VOLUME_RANGE.end()
+    )
 }
 
 /// What pressing Save should do.
@@ -225,7 +289,11 @@ pub(crate) mod tests {
             video_bitrate_kbps: 50_000,
             audio_enabled: false,
             audio_bitrate_kbps: 192,
+            audio_device: Some("out-1".to_owned()),
+            audio_volume: 80,
             mic_enabled: false,
+            mic_device: Some("mic-1".to_owned()),
+            mic_volume: 120,
             stretch_to: Some("1280x960".parse().unwrap()),
             save_sound: false,
         }
@@ -243,7 +311,11 @@ pub(crate) mod tests {
                 video_bitrate_kbps: 50_000,
                 audio_enabled: false,
                 audio_bitrate_kbps: 192,
+                audio_device: Some("out-1".to_owned()),
+                audio_volume: 80,
                 mic_enabled: false,
+                mic_device: Some("mic-1".to_owned()),
+                mic_volume: 120,
                 stretch_enabled: true,
                 stretch: Resolution {
                     width: 1280,
@@ -330,6 +402,10 @@ pub(crate) mod tests {
             ("fps", &errors.fps),
             ("video_bitrate", &errors.video_bitrate),
             ("audio_bitrate", &errors.audio_bitrate),
+            ("audio_device", &errors.audio_device),
+            ("audio_volume", &errors.audio_volume),
+            ("mic_device", &errors.mic_device),
+            ("mic_volume", &errors.mic_volume),
             ("stretch_to", &errors.stretch_to),
         ]
         .into_iter()
@@ -352,7 +428,7 @@ pub(crate) mod tests {
     fn each_invalid_field_maps_to_its_own_error() {
         type BreakField = fn(&mut Draft);
         let valid = Draft::from_config(&sample());
-        let cases: [(BreakField, &str); 10] = [
+        let cases: [(BreakField, &str); 14] = [
             (|d| d.output_dir = String::new(), "output_dir"),
             (|d| d.output_dir = "clips".to_owned(), "output_dir"),
             (|d| d.clip_seconds = 4, "clip_seconds"),
@@ -366,6 +442,36 @@ pub(crate) mod tests {
                     d.audio_bitrate_kbps = 100;
                 },
                 "audio_bitrate",
+            ),
+            (
+                |d| {
+                    d.audio_enabled = true;
+                    d.audio_device = Some(String::new());
+                },
+                "audio_device",
+            ),
+            (
+                |d| {
+                    d.audio_enabled = true;
+                    d.audio_volume = 250;
+                },
+                "audio_volume",
+            ),
+            (
+                |d| {
+                    d.audio_enabled = true;
+                    d.mic_enabled = true;
+                    d.mic_device = Some(" ".to_owned());
+                },
+                "mic_device",
+            ),
+            (
+                |d| {
+                    d.audio_enabled = true;
+                    d.mic_enabled = true;
+                    d.mic_volume = 201;
+                },
+                "mic_volume",
             ),
             (|d| d.stretch.width = 0, "stretch_to"),
             (|d| d.stretch.height = 16_385, "stretch_to"),
@@ -385,7 +491,7 @@ pub(crate) mod tests {
     fn error_messages() {
         type BreakField = fn(&mut Draft);
         let valid = Draft::from_config(&sample());
-        let cases: [(BreakField, &str); 8] = [
+        let cases: [(BreakField, &str); 10] = [
             (|d| d.output_dir = "   ".to_owned(), "Choose a folder."),
             (|d| d.output_dir = "clips".to_owned(), "Use a full path."),
             (|d| d.clip_seconds = 601, "Must be 5 to 600 seconds."),
@@ -401,6 +507,21 @@ pub(crate) mod tests {
             (
                 |d| d.video_bitrate_kbps = 200_001,
                 "Must be 1000 to 200000 kbit/s.",
+            ),
+            (
+                |d| {
+                    d.audio_enabled = true;
+                    d.audio_volume = 201;
+                },
+                "Must be 0 to 200%.",
+            ),
+            (
+                |d| {
+                    d.audio_enabled = true;
+                    d.mic_enabled = true;
+                    d.mic_device = Some(String::new());
+                },
+                "Choose a device or System default.",
             ),
             (
                 |d| d.stretch.height = 0,
@@ -428,7 +549,11 @@ pub(crate) mod tests {
             video_bitrate_kbps: 0,
             audio_enabled: true,
             audio_bitrate_kbps: 1,
+            audio_device: Some(String::new()),
+            audio_volume: 300,
             mic_enabled: true,
+            mic_device: Some(String::new()),
+            mic_volume: 300,
             stretch_enabled: true,
             stretch: Resolution {
                 width: 0,
@@ -449,9 +574,46 @@ pub(crate) mod tests {
                 "fps",
                 "video_bitrate",
                 "audio_bitrate",
+                "audio_device",
+                "audio_volume",
+                "mic_device",
+                "mic_volume",
                 "stretch_to"
             ]
         );
+    }
+
+    #[test]
+    fn disabled_audio_and_mic_normalize_invalid_volume_and_blank_device() {
+        let off = Config {
+            audio_enabled: false,
+            audio_device: Some(String::new()),
+            audio_volume: 300,
+            mic_enabled: false,
+            mic_device: Some(" ".to_owned()),
+            mic_volume: 400,
+            ..sample()
+        };
+        let draft = Draft::from_config(&off);
+        let saved = draft.to_config();
+        assert_eq!(saved.audio_device, None);
+        assert_eq!(saved.audio_volume, 100);
+        assert_eq!(saved.mic_device, None);
+        assert_eq!(saved.mic_volume, 100);
+        assert!(errors_for(&draft).is_empty());
+
+        let mic_off = Config {
+            audio_enabled: true,
+            mic_enabled: false,
+            mic_device: Some(String::new()),
+            mic_volume: 400,
+            ..sample()
+        };
+        let draft = Draft::from_config(&mic_off);
+        let saved = draft.to_config();
+        assert_eq!(saved.mic_device, None);
+        assert_eq!(saved.mic_volume, 100);
+        assert!(errors_for(&draft).is_empty());
     }
 
     #[test]
@@ -539,7 +701,7 @@ pub(crate) mod tests {
 
         let padded = Draft {
             output_dir: format!(" {} ", unchanged.output_dir),
-            ..unchanged
+            ..unchanged.clone()
         };
         assert_eq!(decide(&padded, &loaded), SaveDecision::Unchanged);
 

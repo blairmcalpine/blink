@@ -42,11 +42,14 @@ use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
 use self::com::MediaRuntime;
 use self::encoder::AacEncoder;
-use self::wasapi::{CaptureStream, PacketInfo, Source, is_access_denied, is_not_found};
+pub use self::wasapi::list_devices;
+use self::wasapi::{
+    CaptureStream, DeviceSelection, PacketInfo, Source, is_access_denied, is_not_found,
+};
 use crate::mic::OpenFailure;
-use crate::mix::{Mix, MixStats};
+use crate::mix::{Gains, Mix, MixStats};
 use crate::timeline::{Correction, Event, Packet};
-use crate::{AudioConfig, AudioError, AudioSink, MicState};
+use crate::{AudioConfig, AudioError, AudioSink, MicState, Volume};
 
 /// How often the loop asks whether a default endpoint changed.
 const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
@@ -116,9 +119,10 @@ pub struct AudioCapture {
 }
 
 impl AudioCapture {
-    /// Starts loopback capture of the default render endpoint, and of the
-    /// default recording endpoint if `config.microphone` is set, on a new
-    /// thread and delivers encoded AAC frames to the sink `make_sink`
+    /// Starts loopback capture of the configured render endpoint (or the
+    /// Windows default), and of the configured recording endpoint if
+    /// `config.microphone` is set and `config.mic_volume` is above 0%, on a
+    /// new thread and delivers encoded AAC frames to the sink `make_sink`
     /// returns.
     ///
     /// `make_sink` runs once on the audio thread, after the encoder is
@@ -139,7 +143,8 @@ impl AudioCapture {
         F: FnOnce(&AudioFormat) -> S + Send + 'static,
     {
         let stop = Arc::new(AtomicBool::new(false));
-        let initial = if config.microphone {
+        let mic_active = config.microphone && config.mic_volume != Volume::MUTED;
+        let initial = if mic_active {
             MicState::Starting
         } else {
             MicState::Off
@@ -258,7 +263,7 @@ where
     S: AudioSink,
     F: FnOnce(&AudioFormat) -> S,
 {
-    let mut encoder = AacEncoder::new(config)?;
+    let mut encoder = AacEncoder::new(config.bitrate)?;
     // SAFETY: COM is initialized on this thread; creates an in-process object
     // with no aggregation.
     let enumerator: IMMDeviceEnumerator =
@@ -270,21 +275,27 @@ where
         return Ok(());
     }
     drop(ready);
+    let output_selection = DeviceSelection::from_option(config.output_device);
+    let mic_selection = DeviceSelection::from_option(config.mic_device);
+    let mic_active = config.microphone && config.mic_volume != Volume::MUTED;
+    let gains = Gains::from_volumes(config.output_volume, config.mic_volume);
     info!(
         bitrate_kbps = config.bitrate.kbps(),
-        microphone = config.microphone,
+        output_default = output_selection.is_default(),
+        output_volume_pct = config.output_volume.percent(),
+        microphone = mic_active,
+        mic_default = mic_selection.is_default(),
+        mic_volume_pct = config.mic_volume.percent(),
         "audio encoder ready"
     );
 
-    let mut mix = Mix::new(blink_sys::qpc_now()?.ticks());
+    let mut mix = Mix::with_gains(blink_sys::qpc_now()?.ticks(), gains);
     let mut encode = |event: Event<'_>| match event {
         Event::Chunk(chunk) => encoder.encode(chunk, &mut sink),
         Event::SegmentEnd => encoder.drain(&mut sink),
     };
-    let mut desktop = Endpoint::new(enumerator.clone(), Source::Desktop);
-    let mut mic = config
-        .microphone
-        .then(|| Endpoint::new(enumerator, Source::Microphone));
+    let mut desktop = Endpoint::new(enumerator.clone(), Source::Desktop, output_selection);
+    let mut mic = mic_active.then(|| Endpoint::new(enumerator, Source::Microphone, mic_selection));
     let mut desktop_stats = Stats::new(Source::Desktop);
     let mut mic_stats = Stats::new(Source::Microphone);
 
@@ -444,10 +455,12 @@ fn open_failure(error: &AudioError) -> OpenFailure {
     }
 }
 
-/// The default endpoint's capture stream for one source, reopened with
-/// backoff whenever it is lost or the default endpoint changes.
+/// The capture stream for one source (either the default endpoint or a
+/// user-selected endpoint ID), reopened with backoff whenever it is lost or
+/// (when following the default) the default endpoint changes.
 struct Endpoint {
     source: Source,
+    selection: DeviceSelection,
     enumerator: IMMDeviceEnumerator,
     stream: Option<CaptureStream>,
     /// When the open stream was opened.
@@ -462,7 +475,7 @@ struct Endpoint {
 }
 
 impl Endpoint {
-    fn new(enumerator: IMMDeviceEnumerator, source: Source) -> Self {
+    fn new(enumerator: IMMDeviceEnumerator, source: Source, selection: DeviceSelection) -> Self {
         let now = Instant::now();
         let max_delay = match source {
             Source::Desktop => MAX_RETRY_DELAY,
@@ -470,6 +483,7 @@ impl Endpoint {
         };
         Self {
             source,
+            selection,
             enumerator,
             stream: None,
             opened_at: now,
@@ -492,7 +506,7 @@ impl Endpoint {
         if self.stream.is_some() || Instant::now() < self.next_open {
             return false;
         }
-        match CaptureStream::open(&self.enumerator, self.source) {
+        match CaptureStream::open(&self.enumerator, self.source, &self.selection) {
             Ok(None) => {
                 if self.failure != Some(OpenFailure::BluetoothHandsFree) {
                     warn!(
@@ -511,11 +525,21 @@ impl Endpoint {
             Ok(Some(stream)) => {
                 info!(
                     source = ?self.source,
+                    default = self.selection.is_default(),
+                    device_id = self.selection.id(),
+                    device = stream.friendly_name(),
                     format = ?stream.format(),
                     event_driven = stream.is_event_driven(),
                     enumerator = stream.enumerator_name(),
                     "audio capture stream started"
                 );
+                if !self.selection.is_default() && stream.is_bluetooth_hands_free() {
+                    info!(
+                        source = ?self.source,
+                        device = stream.friendly_name(),
+                        "opened explicitly selected Bluetooth hands-free endpoint"
+                    );
+                }
                 self.failure = None;
                 self.open_failures = 0;
                 self.opened_at = Instant::now();
@@ -544,23 +568,41 @@ impl Endpoint {
     }
 
     fn warn_failure(&self, failure: OpenFailure, error: &AudioError) {
-        let error = ErrorChain(error);
+        let error_chain = ErrorChain(error);
+        let default = self.selection.is_default();
+        let device_id = self.selection.id();
+        if matches!(error, AudioError::WrongDeviceFlow) {
+            warn!(
+                source = ?self.source,
+                device_id,
+                error = %error_chain,
+                "selected endpoint has the wrong audio direction (output vs input)"
+            );
+            return;
+        }
         match (self.source, failure) {
+            (Source::Desktop, _) if default => {
+                warn!(error = %error_chain, "cannot open the default render endpoint; retrying");
+            }
             (Source::Desktop, _) => {
-                warn!(%error, "cannot open the default render endpoint; retrying");
+                warn!(device_id, error = %error_chain, "cannot open the selected render endpoint; retrying");
+            }
+            (Source::Microphone, OpenFailure::NotFound) if default => {
+                warn!(error = %error_chain, "no microphone; recording desktop audio only until one appears");
             }
             (Source::Microphone, OpenFailure::NotFound) => {
-                warn!(%error, "no microphone; recording desktop audio only until one appears");
+                warn!(device_id, error = %error_chain, "selected microphone not found; recording desktop audio only until it appears");
             }
             (Source::Microphone, OpenFailure::Denied) => warn!(
-                %error,
+                device_id,
+                error = %error_chain,
                 "microphone access is denied in the Windows privacy settings; recording desktop \
                  audio only"
             ),
             // A hands-free endpoint is not an open error; it has its own
             // message in `ensure_open`.
             (Source::Microphone, OpenFailure::Other | OpenFailure::BluetoothHandsFree) => {
-                warn!(%error, "cannot open the microphone; recording desktop audio only, retrying");
+                warn!(device_id, error = %error_chain, "cannot open the microphone; recording desktop audio only, retrying");
             }
         }
     }
@@ -573,12 +615,12 @@ impl Endpoint {
         }
     }
 
-    /// Drains the open stream, then checks for a default-endpoint change.
-    /// Endpoint failures close the stream and return `Ok(true)`; only errors
-    /// from `on_packet` are returned. A stream that ran for a while is
-    /// reopened at once and resets the backoff; one lost soon after opening
-    /// waits out the next backoff delay, so a device that opens and then
-    /// fails at once is not reopened every iteration.
+    /// Drains the open stream, then checks for a default-endpoint change when
+    /// following the default. Endpoint failures close the stream and return
+    /// `Ok(true)`; only errors from `on_packet` are returned. A stream that
+    /// ran for a while is reopened at once and resets the backoff; one lost
+    /// soon after opening waits out the next backoff delay, so a device that
+    /// opens and then fails at once is not reopened every iteration.
     ///
     /// Losses log at info: the reopen's failure, if any, carries the warning.
     fn drain(
@@ -595,7 +637,7 @@ impl Endpoint {
                 info!(?source, error = %ErrorChain(&error), "capture stream lost; reopening");
                 true
             }
-            Ok(()) if Instant::now() >= self.next_device_check => {
+            Ok(()) if self.selection.is_default() && Instant::now() >= self.next_device_check => {
                 self.next_device_check = after(DEVICE_CHECK_INTERVAL);
                 match stream.is_default(&self.enumerator) {
                     Ok(true) => false,

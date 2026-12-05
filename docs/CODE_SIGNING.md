@@ -1,21 +1,18 @@
 # Code signing policy
 
-blink has applied to the [SignPath Foundation](https://signpath.org) for free
-code signing. Until the application is approved, release MSIs are unsigned and
-Windows SmartScreen warns about an unknown publisher.
+SignPath Foundation approval is pending. Until approval, release MSIs are
+unsigned and Windows SmartScreen warns about an unknown publisher.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io),
 certificate by [SignPath Foundation](https://signpath.org).
 
 ## What is signed
 
-Each release's `blink-<version>-x86_64.msi` and the `blink.exe` inside it.
-Both are built from this repository by `.github/workflows/package-windows.yml`
-on GitHub-hosted runners, from the release tag, and signed by
-`.github/workflows/release.yml` in the same workflow run. Nothing built
-elsewhere, and no third-party binary, is signed. The SignPath artifact
-configuration is in
-[`packaging/windows/signpath-artifact-configuration.xml`](../packaging/windows/signpath-artifact-configuration.xml).
+Only `blink-<version>-x86_64.msi` and its `blink.exe`: built from this repo's
+release tag on GitHub-hosted runners by `.github/workflows/package-windows.yml`,
+then signed by `.github/workflows/release.yml` in the same run. No third-party
+binaries or external builds are signed.
+See the [artifact configuration](../packaging/windows/signpath-artifact-configuration.xml).
 
 ## Team roles
 
@@ -24,9 +21,9 @@ configuration is in
 | Committers and reviewers | [Blair McAlpine](https://github.com/blairmcalpine) |
 | Approvers | [Blair McAlpine](https://github.com/blairmcalpine) |
 
-Changes reach `main` only through pull requests that pass CI. Every signing
-request is approved by hand in SignPath. All team members use multi-factor
-authentication on GitHub and SignPath.
+Changes reach `main` only via PRs that pass CI. Approvers manually approve each
+signing request in SignPath. All team members use multi-factor authentication
+on GitHub and SignPath.
 
 ## Privacy policy
 

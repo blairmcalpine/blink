@@ -104,15 +104,21 @@ impl AudioSupervisor {
     }
 
     fn try_start(&mut self, ring: &Arc<SharedRing>) {
-        let Some(config) = self.config else {
+        let Some(config) = self.config.clone() else {
             return;
         };
+        let kbps = config.bitrate.kbps();
+        let output_volume_pct = config.output_volume.percent();
+        let microphone = config.microphone;
+        let mic_volume_pct = config.mic_volume.percent();
         let ring = Arc::clone(ring);
         match AudioCapture::start(config, move |format: &AudioFormat| sink(ring, format)) {
             Ok(capture) => {
                 tracing::info!(
-                    kbps = config.bitrate.kbps(),
-                    microphone = config.microphone,
+                    kbps,
+                    output_volume_pct,
+                    microphone,
+                    mic_volume_pct,
                     format = ?capture.audio_format(),
                     "audio capture started"
                 );

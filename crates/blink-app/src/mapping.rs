@@ -1,11 +1,25 @@
 //! How a [`Config`] turns into settings for the encoder, the audio capture,
 //! and the clip ring.
 
-use blink_audio::{AacBitrate, AudioConfig, UnsupportedBitrate};
+use blink_audio::{AacBitrate, AudioConfig, UnsupportedBitrate, UnsupportedVolume, Volume};
 use blink_config::Config;
 use blink_encode::{EncoderConfig, Preset};
 use blink_ring::ClipRing;
 use blink_ring::media::Timestamp;
+
+/// Why a [`Config`] could not be mapped to [`AudioConfig`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum AudioMappingError {
+    /// `audio_bitrate_kbps` is unsupported.
+    #[error(transparent)]
+    Bitrate(#[from] UnsupportedBitrate),
+    /// `audio_volume` is outside the allowed range.
+    #[error("output volume: {0}")]
+    OutputVolume(UnsupportedVolume),
+    /// `mic_volume` is outside the allowed range.
+    #[error("microphone volume: {0}")]
+    MicVolume(UnsupportedVolume),
+}
 
 /// The encoder settings for a `width` x `height` capture in a session that
 /// can later reconfigure up to `max` (at least the capture size) without a
@@ -30,12 +44,17 @@ pub(crate) fn encoder_config(
     }
 }
 
-/// The audio capture settings. Fails only for a bitrate that
+/// The audio capture settings. Fails only for a bitrate or volume that
 /// [`Config::validate`] would also reject.
-pub(crate) fn audio_config(config: &Config) -> Result<AudioConfig, UnsupportedBitrate> {
+pub(crate) fn audio_config(config: &Config) -> Result<AudioConfig, AudioMappingError> {
     Ok(AudioConfig {
         bitrate: AacBitrate::try_from(config.audio_bitrate_kbps)?,
+        output_device: config.audio_device.clone(),
+        output_volume: Volume::try_from(config.audio_volume)
+            .map_err(AudioMappingError::OutputVolume)?,
         microphone: config.mic_enabled,
+        mic_device: config.mic_device.clone(),
+        mic_volume: Volume::try_from(config.mic_volume).map_err(AudioMappingError::MicVolume)?,
     })
 }
 
@@ -131,22 +150,61 @@ mod tests {
             audio_bitrate_kbps: 100,
             ..Config::default()
         };
-        assert_eq!(audio_config(&bad), Err(UnsupportedBitrate(100)));
+        assert_eq!(
+            audio_config(&bad),
+            Err(AudioMappingError::Bitrate(UnsupportedBitrate(100)))
+        );
     }
 
     #[test]
-    fn audio_config_follows_the_microphone_setting() {
-        assert!(audio_config(&Config::default()).unwrap().microphone);
-        let off = Config {
+    fn audio_config_follows_devices_volumes_and_microphone_setting() {
+        let default = audio_config(&Config::default()).unwrap();
+        assert!(default.microphone);
+        assert_eq!(default.output_device, None);
+        assert_eq!(default.output_volume, Volume::UNITY);
+        assert_eq!(default.mic_device, None);
+        assert_eq!(default.mic_volume, Volume::UNITY);
+
+        let custom = Config {
+            audio_device: Some("out-1".to_owned()),
+            audio_volume: 60,
             mic_enabled: false,
+            mic_device: Some("mic-1".to_owned()),
+            mic_volume: 150,
             ..Config::default()
         };
-        assert!(!audio_config(&off).unwrap().microphone);
+        let mapped = audio_config(&custom).unwrap();
+        assert!(!mapped.microphone);
+        assert_eq!(mapped.output_device.as_deref(), Some("out-1"));
+        assert_eq!(mapped.output_volume.percent(), 60);
+        assert_eq!(mapped.mic_device.as_deref(), Some("mic-1"));
+        assert_eq!(mapped.mic_volume.percent(), 150);
+
+        let bad_out = Config {
+            audio_volume: 201,
+            ..Config::default()
+        };
+        assert_eq!(
+            audio_config(&bad_out),
+            Err(AudioMappingError::OutputVolume(UnsupportedVolume(201)))
+        );
+        let bad_mic = Config {
+            mic_volume: 250,
+            ..Config::default()
+        };
+        assert_eq!(
+            audio_config(&bad_mic),
+            Err(AudioMappingError::MicVolume(UnsupportedVolume(250)))
+        );
     }
 
     #[test]
-    fn config_and_audio_crate_agree_on_aac_bitrates() {
+    fn config_and_audio_crate_agree_on_aac_bitrates_and_volumes() {
         assert_eq!(AUDIO_BITRATES_KBPS, AacBitrate::ALL.map(AacBitrate::kbps));
+        assert_eq!(blink_config::AUDIO_VOLUME_RANGE, blink_audio::VOLUME_RANGE);
+        for percent in blink_config::AUDIO_VOLUME_RANGE {
+            assert_eq!(Volume::try_from(percent).unwrap().percent(), percent);
+        }
     }
 
     #[test]

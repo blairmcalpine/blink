@@ -2,14 +2,58 @@
 
 use std::marker::PhantomData;
 
+use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_LITE, MFShutdown, MFStartup};
 use windows::Win32::System::Com::{
-    COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows::core::PWSTR;
 
 use super::Context;
 use crate::AudioError;
+
+/// Short-lived COM apartment guard for one-off queries (such as enumerating
+/// audio endpoints on the settings process's main thread).
+///
+/// Joins STA so it stays compatible with UI toolkits (`winit`/`OleInitialize`),
+/// and tolerates a thread that is already in MTA (`RPC_E_CHANGED_MODE`, where
+/// `CoUninitialize` must not be called because `MMDeviceEnumerator` is
+/// `ThreadingModel = Both` and works from either apartment).
+pub(super) struct ComGuard {
+    uninitialize: bool,
+    _thread_bound: PhantomData<*const ()>,
+}
+
+impl ComGuard {
+    pub(super) fn init_for_query() -> Result<Self, AudioError> {
+        // SAFETY: `CoInitializeEx` has no pointer arguments (`None` for the
+        // reserved parameter). `S_OK`/`S_FALSE` are balanced by `CoUninitialize`
+        // in `Drop`; `RPC_E_CHANGED_MODE` means COM is already initialized on
+        // this thread in another apartment and must not be uninitialized by us.
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        if hr == RPC_E_CHANGED_MODE {
+            return Ok(Self {
+                uninitialize: false,
+                _thread_bound: PhantomData,
+            });
+        }
+        hr.ok().context("initialize COM for audio device query")?;
+        Ok(Self {
+            uninitialize: true,
+            _thread_bound: PhantomData,
+        })
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.uninitialize {
+            // SAFETY: balances the successful `CoInitializeEx` in
+            // `init_for_query` on the same thread (`Self` is `!Send`).
+            unsafe { CoUninitialize() };
+        }
+    }
+}
 
 /// COM (multithreaded apartment) and Media Foundation, initialized on the
 /// current thread and shut down in reverse order on drop.

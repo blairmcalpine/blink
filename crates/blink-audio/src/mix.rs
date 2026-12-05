@@ -29,17 +29,19 @@
 //!   or one so far back that the microphone timeline would start a segment
 //!   of its own, is bogus; the packet is placed as if contiguous instead.
 //!
-//! Both sources are summed at unity gain and the sum passes through a soft
-//! clipper with its knee at -1 dBFS, so a loud voice over loud game audio
-//! saturates smoothly instead of hard clipping. A desktop chunk without a
-//! microphone chunk, or paired with a silent one, is encoded exactly as
-//! captured. Nothing here allocates after [`Mix::new`].
+//! Both sources are scaled by their configured [`Gains`] (unity by default),
+//! summed, and passed through a soft clipper with its knee at -1 dBFS, so a
+//! loud voice over loud game audio or a boosted source saturates smoothly
+//! instead of hard clipping. At unity gain, a desktop chunk without a
+//! microphone chunk (or paired with a silent or muted one) is encoded exactly
+//! as captured. Nothing here allocates after [`Mix::with_gains`].
 
 use std::convert::Infallible;
 
 use blink_ring::media::Timestamp;
 
 use crate::PACKET_DURATION;
+use crate::config::Volume;
 use crate::pcm;
 use crate::timeline::{CHUNK_SAMPLES, Chunk, Correction, Event, MAX_GAP, Packet, Timeline};
 #[cfg(doc)]
@@ -73,14 +75,70 @@ pub(crate) const MIC_FILL_LAG: i64 = Timestamp::from_millis(150).ticks();
 /// up.
 pub(crate) const MIC_MAX_LEAD: i64 = Timestamp::from_millis(200).ticks();
 
-/// Linear gain of the desktop audio in the mix.
-const DESKTOP_GAIN: f32 = 1.0;
-
-/// Linear gain of the microphone in the mix.
-const MIC_GAIN: f32 = 1.0;
+/// A chunk of digital silence, reused whenever the mix output is muted.
+static SILENCE: [i16; CHUNK_SAMPLES] = [0; CHUNK_SAMPLES];
 
 /// Magnitude above which the soft clipper bends the signal: -1 dBFS.
 const KNEE: f32 = 0.891;
+
+/// Pre-classified linear gain for one source, so the per-chunk mix path
+/// branches cleanly without floating-point equality checks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Gain {
+    /// 0%: contributes nothing.
+    Muted,
+    /// 100%: passes samples through bit-exact when solo.
+    Unity,
+    /// Between 0% and 100%: scales samples down without soft-clipping.
+    Attenuate(f32),
+    /// Above 100%: scales samples up through [`soft_clip`].
+    Boost(f32),
+}
+
+impl Gain {
+    /// Classifies a configured [`Volume`].
+    pub(crate) fn from_volume(volume: Volume) -> Self {
+        match volume.percent() {
+            0 => Self::Muted,
+            100 => Self::Unity,
+            1..=99 => Self::Attenuate(volume.gain()),
+            _ => Self::Boost(volume.gain()),
+        }
+    }
+
+    /// The linear amplitude multiplier.
+    const fn factor(self) -> f32 {
+        match self {
+            Self::Muted => 0.0,
+            Self::Unity => 1.0,
+            Self::Attenuate(factor) | Self::Boost(factor) => factor,
+        }
+    }
+}
+
+/// Gains applied to the desktop and microphone streams in [`Mix`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Gains {
+    pub(crate) desktop: Gain,
+    pub(crate) mic: Gain,
+}
+
+impl Gains {
+    /// Unity gain on both sources.
+    #[cfg(test)]
+    pub(crate) const UNITY: Self = Self {
+        desktop: Gain::Unity,
+        mic: Gain::Unity,
+    };
+
+    /// Builds gains from configured volumes.
+    pub(crate) fn from_volumes(desktop: Volume, mic: Volume) -> Self {
+        Self {
+            desktop: Gain::from_volume(desktop),
+            mic: Gain::from_volume(mic),
+        }
+    }
+}
 
 /// Maps a mixed sample (nominal range `[-1.0, 1.0]`, but a sum can exceed
 /// it) into `(-1.0, 1.0)`. The identity up to [`KNEE`]; above it a `tanh`
@@ -95,10 +153,21 @@ pub(crate) fn soft_clip(sample: f32) -> f32 {
     headroom.mul_add(over.tanh(), KNEE).copysign(sample)
 }
 
-/// Mixes one desktop and one microphone sample.
-pub(crate) fn mix_sample(desktop: i16, mic: i16) -> i16 {
-    let sum = f32::from(mic).mul_add(MIC_GAIN, f32::from(desktop) * DESKTOP_GAIN);
+/// Mixes one desktop and one microphone sample at the given linear gains.
+pub(crate) fn mix_sample_with_gains(
+    desktop: i16,
+    mic: i16,
+    desktop_gain: f32,
+    mic_gain: f32,
+) -> i16 {
+    let sum = f32::from(mic).mul_add(mic_gain, f32::from(desktop) * desktop_gain);
     pcm::f32_to_s16(soft_clip(sum / 32_768.0))
+}
+
+/// Mixes one desktop and one microphone sample at unity gain.
+#[cfg(test)]
+pub(crate) fn mix_sample(desktop: i16, mic: i16) -> i16 {
+    mix_sample_with_gains(desktop, mic, 1.0, 1.0)
 }
 
 /// Chunk counters since the last [`Mix::take_stats`], for logging.
@@ -122,13 +191,21 @@ pub(crate) struct Mix {
 }
 
 impl Mix {
-    /// Starts with the desktop timeline anchored at `anchor` and no
-    /// microphone. Allocates the queues; nothing allocates afterwards.
+    /// Starts with the desktop timeline anchored at `anchor`, unity gain on
+    /// both sources, and no microphone.
+    #[cfg(test)]
     pub(crate) fn new(anchor: i64) -> Self {
+        Self::with_gains(anchor, Gains::UNITY)
+    }
+
+    /// Starts with the desktop timeline anchored at `anchor`, the given source
+    /// `gains`, and no microphone. Allocates the queues; nothing allocates
+    /// afterwards.
+    pub(crate) fn with_gains(anchor: i64, gains: Gains) -> Self {
         Self {
             desktop: Timeline::new(anchor),
             mic: None,
-            mixer: Mixer::new(),
+            mixer: Mixer::new(gains),
         }
     }
 
@@ -336,17 +413,19 @@ struct Mixer {
     /// Desktop chunks waiting for their microphone chunk.
     held: ChunkQueue,
     mic: ChunkQueue,
-    /// The mixed chunk being emitted.
+    /// The mixed or scaled chunk being emitted.
     mixed: Box<[i16; CHUNK_SAMPLES]>,
+    gains: Gains,
     stats: MixStats,
 }
 
 impl Mixer {
-    fn new() -> Self {
+    fn new(gains: Gains) -> Self {
         Self {
             held: ChunkQueue::new(),
             mic: ChunkQueue::new(),
             mixed: Box::new([0; CHUNK_SAMPLES]),
+            gains,
             stats: MixStats::default(),
         }
     }
@@ -418,7 +497,7 @@ impl Mixer {
     }
 
     /// Emits the oldest desktop chunk, mixed if its microphone chunk is
-    /// queued and not silent.
+    /// queued, unmuted, and not silent.
     fn emit_front<E>(&mut self, out: &mut impl FnMut(Event<'_>) -> Result<(), E>) -> Result<(), E> {
         let Some(pts) = self.held.front().map(|slot| slot.pts) else {
             return Ok(());
@@ -428,17 +507,18 @@ impl Mixer {
         let result = match (self.held.front(), self.mic.front()) {
             (Some(desktop), Some(mic)) if paired => {
                 self.stats.mixed += 1;
-                // Silence adds nothing, and skipping the clipper keeps the
-                // desktop audio bit-exact while nobody talks.
-                if mic.pcm.iter().all(|&sample| sample == 0) {
-                    out(Event::Chunk(Chunk {
-                        pcm: &desktop.pcm,
-                        pts,
-                    }))
+                let mic_active =
+                    self.gains.mic != Gain::Muted && mic.pcm.iter().any(|&sample| sample != 0);
+                if !mic_active {
+                    emit_solo(&desktop.pcm, self.gains.desktop, &mut self.mixed, pts, out)
+                } else if self.gains.desktop == Gain::Muted {
+                    emit_solo(&mic.pcm, self.gains.mic, &mut self.mixed, pts, out)
                 } else {
+                    let desktop_gain = self.gains.desktop.factor();
+                    let mic_gain = self.gains.mic.factor();
                     let pairs = desktop.pcm.iter().zip(&mic.pcm);
                     for (sample, (&desktop, &mic)) in self.mixed.iter_mut().zip(pairs) {
-                        *sample = mix_sample(desktop, mic);
+                        *sample = mix_sample_with_gains(desktop, mic, desktop_gain, mic_gain);
                     }
                     out(Event::Chunk(Chunk {
                         pcm: &self.mixed,
@@ -448,10 +528,7 @@ impl Mixer {
             }
             (Some(desktop), _) => {
                 self.stats.desktop_only += 1;
-                out(Event::Chunk(Chunk {
-                    pcm: &desktop.pcm,
-                    pts,
-                }))
+                emit_solo(&desktop.pcm, self.gains.desktop, &mut self.mixed, pts, out)
             }
             (None, _) => Ok(()),
         };
@@ -467,6 +544,34 @@ impl Mixer {
         while self.mic.front().is_some_and(|mic| mic.pts < pts) {
             self.mic.pop();
             self.stats.mic_dropped += 1;
+        }
+    }
+}
+
+/// Emits one unmixed source chunk at `gain`. At unity gain the samples pass
+/// through untouched (bit-exact, no clipper); at mute a static silent buffer
+/// is emitted with no per-sample work.
+fn emit_solo<E>(
+    src: &[i16; CHUNK_SAMPLES],
+    gain: Gain,
+    scratch: &mut [i16; CHUNK_SAMPLES],
+    pts: Timestamp,
+    out: &mut impl FnMut(Event<'_>) -> Result<(), E>,
+) -> Result<(), E> {
+    match gain {
+        Gain::Muted => out(Event::Chunk(Chunk { pcm: &SILENCE, pts })),
+        Gain::Unity => out(Event::Chunk(Chunk { pcm: src, pts })),
+        Gain::Attenuate(factor) => {
+            for (dst, &sample) in scratch.iter_mut().zip(src.iter()) {
+                *dst = pcm::f32_to_s16(f32::from(sample) * factor / 32_768.0);
+            }
+            out(Event::Chunk(Chunk { pcm: scratch, pts }))
+        }
+        Gain::Boost(factor) => {
+            for (dst, &sample) in scratch.iter_mut().zip(src.iter()) {
+                *dst = pcm::f32_to_s16(soft_clip(f32::from(sample) * factor / 32_768.0));
+            }
+            out(Event::Chunk(Chunk { pcm: scratch, pts }))
         }
     }
 }
@@ -1082,5 +1187,122 @@ mod tests {
         // A real microphone packet is at most a packet ahead of the clock
         // reading the desktop fill used, which trails by its lag.
         assert!(FILL_LAG + iteration + CHUNK < MIC_MAX_LEAD);
+    }
+
+    #[test]
+    fn volume_gains_scale_mute_and_boost_desktop_and_mic() {
+        let vol = |p| Volume::try_from(p).unwrap();
+
+        // Desktop attenuated to 50% (0.25 gain), no mic: no soft-clip bend.
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(50), vol(100)));
+        let mut enc = Encoder::default();
+        let desktop = s16(1024, 32_000);
+        mix.push_desktop(pcm(&desktop), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+        assert_eq!(enc.chunks(), [(ANCHOR, 8_000)]);
+
+        // Desktop muted (0%), mic at unity (100%): mic passes bit-exact.
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(0), vol(100)));
+        mix.open_mic();
+        let mut enc = Encoder::default();
+        let mic = s16(1024, 32_000);
+        mix.push_desktop(pcm(&desktop), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.push_mic(pcm(&mic), Some(ANCHOR), true);
+        mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+        assert_eq!(enc.chunks(), [(ANCHOR, 32_000)]);
+
+        // Both muted: silent output.
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(0), vol(0)));
+        mix.open_mic();
+        let mut enc = Encoder::default();
+        mix.push_desktop(pcm(&desktop), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.push_mic(pcm(&mic), Some(ANCHOR), true);
+        mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+        assert_eq!(enc.chunks(), [(ANCHOR, 0)]);
+
+        // Mic muted (0%), desktop at unity (100%): desktop passes bit-exact.
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(100), vol(0)));
+        mix.open_mic();
+        let mut enc = Encoder::default();
+        mix.push_desktop(pcm(&desktop), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.push_mic(pcm(&mic), Some(ANCHOR), true);
+        mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+        assert_eq!(enc.chunks(), [(ANCHOR, 32_000)]);
+
+        // Boosted solo desktop (200% = 4.0 gain): quiet signal scales 4x, loud soft-clips.
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(200), vol(100)));
+        let mut enc = Encoder::default();
+        let quiet = s16(1024, 1_000);
+        mix.push_desktop(pcm(&quiet), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.push_desktop(pcm(&desktop), Some(chunk_pts(1)), false, &mut enc.sink())
+            .unwrap();
+        mix.tick(chunk_pts(2), &mut enc.sink()).unwrap();
+        let chunks = enc.chunks();
+        assert_eq!(chunks[0], (ANCHOR, 4_000));
+        assert!(chunks[1].1 > 32_000, "{chunks:?}");
+
+        // Mixed with non-unity gains: 50% desktop (0.25) + 200% mic (4.0).
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(50), vol(200)));
+        mix.open_mic();
+        let mut enc = Encoder::default();
+        let d = s16(1024, 4_000);
+        let m = s16(1024, 500);
+        mix.push_desktop(pcm(&d), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.push_mic(pcm(&m), Some(ANCHOR), true);
+        mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+        // 4000 * 0.25 + 500 * 4.0 = 1000 + 2000 = 3000 (below soft-clip knee).
+        assert_eq!(enc.chunks(), [(ANCHOR, 3_000)]);
+
+        // Desktop muted (0%), mic boosted (200% = 4.0 gain): mic-only Boost path.
+        let mut mix = Mix::with_gains(ANCHOR, Gains::from_volumes(vol(0), vol(200)));
+        mix.open_mic();
+        let mut enc = Encoder::default();
+        let quiet_mic = s16(1024, 1_500);
+        mix.push_desktop(pcm(&desktop), Some(ANCHOR), true, &mut enc.sink())
+            .unwrap();
+        mix.push_mic(pcm(&quiet_mic), Some(ANCHOR), true);
+        mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+        assert_eq!(enc.chunks(), [(ANCHOR, 6_000)]);
+    }
+
+    #[test]
+    fn gain_classification_and_extreme_samples_never_overflow() {
+        let vol = |p| Volume::try_from(p).unwrap();
+        assert_eq!(Gain::from_volume(vol(0)), Gain::Muted);
+        assert!(matches!(Gain::from_volume(vol(1)), Gain::Attenuate(f) if f > 0.0 && f < 1.0));
+        assert!(matches!(Gain::from_volume(vol(99)), Gain::Attenuate(f) if f > 0.9 && f < 1.0));
+        assert_eq!(Gain::from_volume(vol(100)), Gain::Unity);
+        assert!(matches!(Gain::from_volume(vol(101)), Gain::Boost(f) if f > 1.0));
+        assert!(
+            matches!(Gain::from_volume(vol(200)), Gain::Boost(f) if (f - 4.0).abs() < f32::EPSILON)
+        );
+
+        for (gain, sample, expected_sign) in [
+            (Gain::from_volume(vol(50)), i16::MIN, -1_i16),
+            (Gain::from_volume(vol(50)), i16::MAX, 1_i16),
+            (Gain::from_volume(vol(200)), i16::MIN, -1_i16),
+            (Gain::from_volume(vol(200)), i16::MAX, 1_i16),
+        ] {
+            let mut mix = Mix::with_gains(
+                ANCHOR,
+                Gains {
+                    desktop: gain,
+                    mic: Gain::Unity,
+                },
+            );
+            let mut enc = Encoder::default();
+            let data = s16(1024, sample);
+            mix.push_desktop(pcm(&data), Some(ANCHOR), true, &mut enc.sink())
+                .unwrap();
+            mix.tick(ANCHOR, &mut enc.sink()).unwrap();
+            let out = enc.chunks()[0].1;
+            assert_eq!(out.signum(), expected_sign, "{gain:?} {sample} -> {out}");
+        }
     }
 }

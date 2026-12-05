@@ -1,64 +1,42 @@
 # blink
 
-A bare-bones Windows screen clipper. Press a hotkey and blink saves the last N
-seconds of your screen, system audio, and microphone as an MP4 in a folder you
-choose.
+blink is a Windows tray recorder. Press a hotkey to save the last N seconds of
+screen, system audio, and microphone to an MP4 in your chosen folder. Saving
+remuxes encoded packets without re-encoding; see [Architecture](docs/ARCHITECTURE.md).
 
-blink exists for one reason: clipping should not cost frames. Capture runs
-through DXGI Desktop Duplication, H.264 encoding runs on the GPU through NVIDIA
-NVENC without a copy back to system memory, and only encoded packets are kept in
-memory. Saving a clip cuts the ring buffer at a keyframe and remuxes it, so the
-clip is never re-encoded. blink lives in the system tray, and a minimal settings
-window opens only on demand in a separate process.
-
-A short chime confirms each saved clip, and a lower tone means the save
-failed. Turn it off with **Play a sound when a clip is saved** in Settings.
-
-Clips include your default recording device, mixed with the system audio.
-Turn it off with **Record microphone** in Settings. A Bluetooth headset's
-microphone is skipped on purpose: opening it switches the headset to its
-hands-free mode, which makes everything it plays, the game included,
-low-quality mono. The tray tooltip says when this happens. To record your
-voice, make a wired or USB microphone, or the PC's built-in one, the default
-recording device in Windows Sound settings; blink picks up the change within
-a second.
+- A chime confirms a save; a lower tone signals failure. Disable both with
+  **Play a sound when a clip is saved**.
+- **Record microphone** is on by default and mixes the mic into the system
+  audio's single AAC track. Both devices follow Windows defaults unless selected
+  in Settings; each volume is adjustable from 0–200%.
+- **System default** skips Bluetooth hands-free microphones to avoid switching
+  playback to low-quality mono. Check the tray tooltip; select a wired or USB
+  mic in Settings or make it the Windows default.
 
 ## Status
 
-Pre-alpha. The whole pipeline is implemented: desktop capture, NVENC encode,
-system-audio capture mixed with the default microphone (a settings toggle, on
-by default) into one AAC track, the packet ring, MP4 muxing, the tray and
-hotkey, and the settings window. It has not had broad hardware testing yet, and
-the items marked **needs hardware verification** in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) are still open. Expect rough
-edges.
+Pre-alpha: the pipeline is implemented but lacks broad hardware testing.
+Items marked **needs hardware verification** in [Architecture](docs/ARCHITECTURE.md) remain open.
 
 ## Requirements
 
 - Windows 10 or Windows 11 (x86_64)
 - An NVIDIA GPU with NVENC support
-- A recent NVIDIA driver, new enough to ship `nvEncodeAPI64.dll` for your GPU
-
-blink does not ship or redistribute NVIDIA binaries; the encoder library is
-loaded from the installed driver at runtime.
+- An NVIDIA driver with `nvEncodeAPI64.dll`; blink loads it at runtime and
+  redistributes no NVIDIA binaries.
 
 ## Install
 
-Download `blink-<version>-x86_64.msi` from the
-[latest release](https://github.com/blairmcalpine/blink/releases/latest) and
-run it. It installs blink for your user only, into
-`%LOCALAPPDATA%\Programs\blink`, without asking for administrator rights. Its
-one options screen adds a Start menu shortcut and starts blink when you sign
-in to Windows; both are on by default. The last screen can launch blink right
-away, with its settings window open. Each release also has a `.sha256` file
-with the installer's checksum.
+Run `blink-<version>-x86_64.msi` from the
+[latest release](https://github.com/blairmcalpine/blink/releases/latest).
+The `.sha256` file contains the installer checksum. Installation is per user,
+to `%LOCALAPPDATA%\Programs\blink`, with no administrator rights.
 
-blink runs in the notification area. Starting it from the Start menu opens its
-settings window too, whether or not it was already running.
-
-To change whether blink starts when you sign in later, use **Start blink when
-I sign in** in blink's settings. Turning blink off under **Settings > Apps >
-Startup** in Windows also works, and blink's settings show it as off.
+- The Start menu shortcut and start at sign-in default to on. The installer's
+  final screen can launch blink and open Settings. The Start menu shortcut
+  opens Settings even if blink is already running.
+- To change startup later, use **Start blink when I sign in** in blink or turn
+  it off in **Settings > Apps > Startup** in Windows. blink reflects that change.
 
 For a quiet install, pass `0` to skip either option:
 
@@ -68,78 +46,54 @@ msiexec /i blink-<version>-x86_64.msi /qn STARTMENUSHORTCUT=0 AUTOSTART=0
 
 A quiet install never launches blink.
 
-The installer is not code-signed yet, so Microsoft Defender SmartScreen may
-warn that it is from an unknown publisher. Select **More info**, then
-**Run anyway**. Signing through the SignPath Foundation is pending; see the
-[code signing policy](docs/CODE_SIGNING.md).
+SignPath Foundation approval is pending. For unsigned MSIs, Microsoft Defender
+SmartScreen may show **Unknown publisher**; choose **More info > Run anyway**.
+See the [code signing policy](docs/CODE_SIGNING.md).
 
-Installing a newer release upgrades blink in place and keeps your choices: the
-Start menu shortcut if you had it, and starting at sign-in as blink's
-settings last left it. To remove blink, uninstall it from **Settings > Apps >
-Installed apps**; that also stops it starting at sign-in. Uninstalling keeps
-your settings (`%APPDATA%\blink`), logs (`%LOCALAPPDATA%\blink\logs`), and saved
-clips.
+Upgrades keep shortcut and startup choices. Uninstall via **Settings > Apps >
+Installed apps** to remove blink and stop it at sign-in. Settings
+(`%APPDATA%\blink`), logs (`%LOCALAPPDATA%\blink\logs`), and clips remain.
 
 ## Building
 
-The workspace builds and lints on macOS and Linux as well as Windows. Windows
-capture, audio, encode, and system code is gated behind `cfg(windows)`, and
-those crates export only their portable parts elsewhere, so `cargo check`,
-`cargo test`, and `cargo clippy` work on any host.
+Windows is the only runtime; `cargo check`, `cargo test`, and `cargo clippy`
+also work on macOS and Linux through `cfg(windows)` gating.
 
 ```sh
 just check
 ```
 
-`just check` runs formatting, linting (host and Windows target), tests, Miri,
-dependency and unused-dependency checks, and documentation builds. CI requires
-it to pass.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, the full recipe list,
-and the toolchain bump procedure.
+CI requires `just check`. See [CONTRIBUTING.md](CONTRIBUTING.md) for tools,
+recipes, and toolchain bumps.
 
 ## Known limitations
 
-- Some older DX9-era exclusive-fullscreen games may capture black. blink never
-  injects into game processes, so it does not trip anti-cheat.
-- Brief recording gaps on display mode changes, such as a game launch or an
-  alt-tab.
-- Protected (DRM) content that DXGI cannot capture.
-- On dual-GPU laptops where the integrated GPU drives the display, frames need a
-  cross-adapter copy, which costs extra overhead.
-- Consumer NVENC session limits apply.
-- A machine without an NVIDIA GPU gets a clear error rather than a silent
-  fallback to CPU encoding.
-- The save chime plays through your speakers, so system-audio capture records
-  it, and the next clip that covers that moment includes it.
+- Older DX9 exclusive-fullscreen games may capture black. blink avoids
+  injection into games because of anti-cheat risk.
+- Display mode changes (game launch or alt-tab) cause brief gaps.
+- DXGI cannot capture protected (DRM) content.
+- Dual-GPU laptops with integrated-GPU display output incur a cross-adapter copy.
+- Consumer NVENC session limits apply. No NVIDIA GPU means an error, not CPU encoding.
+- Clips include the save chime if system audio captures it.
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): design decisions, crate layout,
-  unsafe policy, and the performance rules every change must respect.
-- [docs/BENCHMARKING.md](docs/BENCHMARKING.md): how to measure in-game impact.
-- [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md): code signing policy, team
-  roles, and privacy policy.
+- [Architecture](docs/ARCHITECTURE.md): design, crate layout, unsafe and performance rules.
+- [Benchmarking](docs/BENCHMARKING.md): measuring in-game impact.
+- [Code signing](docs/CODE_SIGNING.md): signing policy, team roles, and privacy.
 
 ## Third-party
 
-[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the licenses and
-copyright notices of every dependency compiled into `blink.exe`, and release
-artifacts ship it next to the binary. It includes the fonts the settings
-window's toolkit, [egui](https://github.com/emilk/egui), embeds: Ubuntu-Light
-(Ubuntu Font Licence 1.0), Hack (MIT and the Bitstream Vera licence), and
-egui-icons (MIT).
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) ships next to `blink.exe`
+with licenses and copyright notices for every compiled dependency, including
+[egui](https://github.com/emilk/egui)'s embedded fonts: Ubuntu-Light (Ubuntu
+Font Licence 1.0), Hack (MIT and Bitstream Vera licence), and egui-icons (MIT).
 
 ## License
 
-Licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
-  <http://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license ([LICENSE-MIT](LICENSE-MIT) or
-  <http://opensource.org/licenses/MIT>)
-
-at your option.
+Your choice of Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE),
+<http://www.apache.org/licenses/LICENSE-2.0>) or MIT ([LICENSE-MIT](LICENSE-MIT),
+<http://opensource.org/licenses/MIT>).
 
 ### Contribution
 

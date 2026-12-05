@@ -95,7 +95,7 @@ pub(crate) struct Status {
 const fn mic_line(state: MicState) -> Option<&'static str> {
     match state {
         MicState::Off | MicState::Starting | MicState::Recording => None,
-        MicState::NotFound => Some("No microphone found; recording desktop audio only"),
+        MicState::NotFound => Some("Microphone not found; recording desktop audio only"),
         MicState::Denied => Some("Microphone blocked by Windows privacy settings"),
         MicState::Unavailable => Some("Microphone unavailable; retrying"),
         MicState::BluetoothSkipped => {

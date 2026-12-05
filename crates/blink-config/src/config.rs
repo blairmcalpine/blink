@@ -19,6 +19,9 @@ pub const VIDEO_BITRATE_KBPS_RANGE: RangeInclusive<u32> = 1_000..=200_000;
 /// Allowed audio bitrates, in kbit/s: the rates the Media Foundation AAC
 /// encoder supports.
 pub const AUDIO_BITRATES_KBPS: [u32; 4] = [96, 128, 160, 192];
+/// Allowed audio and microphone volume percentages (0 = muted, 100 = unity,
+/// 200 = boosted).
+pub const AUDIO_VOLUME_RANGE: RangeInclusive<u32> = 0..=200;
 /// Allowed width and height of [`Config::stretch_to`], in pixels.
 pub const STRETCH_TO_DIMENSION_RANGE: RangeInclusive<u32> = 1..=16_384;
 
@@ -44,10 +47,22 @@ pub struct Config {
     pub audio_enabled: bool,
     /// Audio bitrate in kbit/s. One of [`AUDIO_BITRATES_KBPS`].
     pub audio_bitrate_kbps: u32,
-    /// Whether the default microphone is mixed into the audio. Only applies
-    /// while [`Config::audio_enabled`] is on, so turning audio off never
-    /// records the microphone.
+    /// WASAPI endpoint ID of the output device to record via loopback.
+    /// `None` follows the Windows default console output device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_device: Option<String>,
+    /// System audio volume percentage. See [`AUDIO_VOLUME_RANGE`].
+    pub audio_volume: u32,
+    /// Whether the microphone is mixed into the audio. Only applies while
+    /// [`Config::audio_enabled`] is on, so turning audio off never records
+    /// the microphone.
     pub mic_enabled: bool,
+    /// WASAPI endpoint ID of the recording device to capture. `None` follows
+    /// the Windows default console recording device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mic_device: Option<String>,
+    /// Microphone volume percentage. See [`AUDIO_VOLUME_RANGE`].
+    pub mic_volume: u32,
     /// Display size that players stretch frames to, via the sample aspect
     /// ratio. `None` keeps square pixels. See [`STRETCH_TO_DIMENSION_RANGE`].
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,6 +96,18 @@ pub enum ValidationError {
     /// `audio_bitrate_kbps` is not one of [`AUDIO_BITRATES_KBPS`].
     #[error("audio_bitrate_kbps {0} is not one of {AUDIO_BITRATES_KBPS:?}")]
     AudioBitrate(u32),
+    /// `audio_device` was set to an empty or blank string.
+    #[error("audio_device must not be empty; omit it to use the default device")]
+    EmptyAudioDevice,
+    /// `audio_volume` is outside [`AUDIO_VOLUME_RANGE`].
+    #[error("audio_volume {0} is outside {AUDIO_VOLUME_RANGE:?}")]
+    AudioVolume(u32),
+    /// `mic_device` was set to an empty or blank string.
+    #[error("mic_device must not be empty; omit it to use the default device")]
+    EmptyMicDevice,
+    /// `mic_volume` is outside [`AUDIO_VOLUME_RANGE`].
+    #[error("mic_volume {0} is outside {AUDIO_VOLUME_RANGE:?}")]
+    MicVolume(u32),
     /// A `stretch_to` dimension is outside [`STRETCH_TO_DIMENSION_RANGE`].
     #[error("stretch_to {0} has a dimension outside {STRETCH_TO_DIMENSION_RANGE:?}")]
     StretchTo(Resolution),
@@ -149,7 +176,11 @@ impl Default for Config {
             video_bitrate_kbps: 20_000,
             audio_enabled: true,
             audio_bitrate_kbps: 160,
+            audio_device: None,
+            audio_volume: 100,
             mic_enabled: true,
+            mic_device: None,
+            mic_volume: 100,
             stretch_to: None,
             save_sound: true,
         }
@@ -179,6 +210,26 @@ impl Config {
         }
         if !AUDIO_BITRATES_KBPS.contains(&self.audio_bitrate_kbps) {
             errors.push(ValidationError::AudioBitrate(self.audio_bitrate_kbps));
+        }
+        if self
+            .audio_device
+            .as_deref()
+            .is_some_and(|id| id.trim().is_empty())
+        {
+            errors.push(ValidationError::EmptyAudioDevice);
+        }
+        if !AUDIO_VOLUME_RANGE.contains(&self.audio_volume) {
+            errors.push(ValidationError::AudioVolume(self.audio_volume));
+        }
+        if self
+            .mic_device
+            .as_deref()
+            .is_some_and(|id| id.trim().is_empty())
+        {
+            errors.push(ValidationError::EmptyMicDevice);
+        }
+        if !AUDIO_VOLUME_RANGE.contains(&self.mic_volume) {
+            errors.push(ValidationError::MicVolume(self.mic_volume));
         }
         if let Some(stretch) = self.stretch_to
             && !(STRETCH_TO_DIMENSION_RANGE.contains(&stretch.width)
@@ -325,7 +376,11 @@ mod tests {
             video_bitrate_kbps: 50_000,
             audio_enabled: false,
             audio_bitrate_kbps: 192,
+            audio_device: Some("{0.0.0.00000000}.{out-id}".to_owned()),
+            audio_volume: 80,
             mic_enabled: false,
+            mic_device: Some("{0.0.1.00000000}.{mic-id}".to_owned()),
+            mic_volume: 125,
             stretch_to: Some("1920x1080".parse().unwrap()),
             save_sound: false,
         }
@@ -347,7 +402,11 @@ mod tests {
         assert_eq!(config.video_bitrate_kbps, 20_000);
         assert!(config.audio_enabled);
         assert_eq!(config.audio_bitrate_kbps, 160);
+        assert_eq!(config.audio_device, None);
+        assert_eq!(config.audio_volume, 100);
         assert!(config.mic_enabled);
+        assert_eq!(config.mic_device, None);
+        assert_eq!(config.mic_volume, 100);
         assert_eq!(config.stretch_to, None);
         assert!(config.save_sound);
         assert_eq!(config.output_dir, default_output_dir().unwrap_or_default());
@@ -496,11 +555,61 @@ mod tests {
     }
 
     #[test]
+    fn audio_and_mic_volumes_and_devices_are_validated() {
+        for volume in [0, 100, 200] {
+            let config = Config {
+                audio_volume: volume,
+                mic_volume: volume,
+                ..sample()
+            };
+            assert_eq!(config.validate(), Ok(()), "volume {volume}");
+        }
+        assert_eq!(
+            Config {
+                audio_volume: 201,
+                ..sample()
+            }
+            .validate(),
+            Err(ValidationError::AudioVolume(201))
+        );
+        assert_eq!(
+            Config {
+                mic_volume: 201,
+                ..sample()
+            }
+            .validate(),
+            Err(ValidationError::MicVolume(201))
+        );
+        for blank in ["", "   "] {
+            assert_eq!(
+                Config {
+                    audio_device: Some(blank.to_owned()),
+                    ..sample()
+                }
+                .validate(),
+                Err(ValidationError::EmptyAudioDevice)
+            );
+            assert_eq!(
+                Config {
+                    mic_device: Some(blank.to_owned()),
+                    ..sample()
+                }
+                .validate(),
+                Err(ValidationError::EmptyMicDevice)
+            );
+        }
+    }
+
+    #[test]
     fn errors_lists_every_problem_in_field_order() {
         let config = Config {
             output_dir: PathBuf::from("clips"),
             fps: 0,
             audio_bitrate_kbps: 100,
+            audio_device: Some(String::new()),
+            audio_volume: 250,
+            mic_device: Some(" ".to_owned()),
+            mic_volume: 300,
             ..with_hotkey("A")
         };
         assert_eq!(
@@ -510,6 +619,10 @@ mod tests {
                 ValidationError::Hotkey(config.hotkey),
                 ValidationError::Fps(0),
                 ValidationError::AudioBitrate(100),
+                ValidationError::EmptyAudioDevice,
+                ValidationError::AudioVolume(250),
+                ValidationError::EmptyMicDevice,
+                ValidationError::MicVolume(300),
             ]
         );
         assert_eq!(sample().errors(), []);
@@ -525,7 +638,11 @@ fps = 144
 video_bitrate_kbps = 50000
 audio_enabled = false
 audio_bitrate_kbps = 192
+audio_device = "{0.0.0.00000000}.{out-id}"
+audio_volume = 80
 mic_enabled = false
+mic_device = "{0.0.1.00000000}.{mic-id}"
+mic_volume = 125
 stretch_to = "1920x1080"
 save_sound = false
 "#;
@@ -537,12 +654,18 @@ save_sound = false
     fn configs_from_before_the_microphone_setting_record_it() {
         let config: Config = toml::from_str("audio_enabled = true\n").unwrap();
         assert!(config.mic_enabled);
+        assert_eq!(config.audio_device, None);
+        assert_eq!(config.audio_volume, 100);
+        assert_eq!(config.mic_device, None);
+        assert_eq!(config.mic_volume, 100);
     }
 
     #[test]
-    fn none_stretch_is_omitted() {
+    fn optional_defaults_are_omitted_when_none() {
         let text = toml::to_string_pretty(&Config::default()).unwrap();
         assert!(!text.contains("stretch_to"), "{text}");
+        assert!(!text.contains("audio_device"), "{text}");
+        assert!(!text.contains("mic_device"), "{text}");
     }
 
     #[test]

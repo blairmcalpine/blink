@@ -6,12 +6,13 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 use blink_config::{
-    AUDIO_BITRATES_KBPS, CLIP_SECONDS_RANGE, Config, STRETCH_TO_DIMENSION_RANGE,
-    VIDEO_BITRATE_KBPS_RANGE,
+    AUDIO_BITRATES_KBPS, AUDIO_VOLUME_RANGE, CLIP_SECONDS_RANGE, Config,
+    STRETCH_TO_DIMENSION_RANGE, VIDEO_BITRATE_KBPS_RANGE,
 };
 use eframe::egui;
 
 use crate::Outcome;
+use crate::audio::{self, AudioDevice, AudioDevices};
 use crate::autostart::{AutostartSetting, Toggle};
 use crate::draft::{Draft, Errors, SaveDecision, decide, fps_choices};
 use crate::keys::{Recorder, Step};
@@ -20,10 +21,17 @@ use crate::keys::{Recorder, Step};
 const CAN_BROWSE: bool = cfg!(any(windows, target_os = "macos"));
 
 /// The window's width, in points. Its height follows the form.
-const WINDOW_WIDTH: f32 = 420.0;
+const WINDOW_WIDTH: f32 = 460.0;
+
+/// Shared label column width, in points, across all sections.
+const LABEL_COLUMN_WIDTH: f32 = 110.0;
+
+/// Fixed width for the audio device drop-down menus so long Windows endpoint
+/// names truncate cleanly without stretching the grid column.
+const DEVICE_MENU_WIDTH: f32 = 280.0;
 
 /// The size the window opens at, before the first frame measures the form.
-pub(crate) const INITIAL_SIZE: [f32; 2] = [WINDOW_WIDTH, 270.0];
+pub(crate) const INITIAL_SIZE: [f32; 2] = [WINDOW_WIDTH, 465.0];
 
 /// Something the window asks of its host after a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +53,8 @@ pub(crate) struct SettingsApp<'a> {
     outcome: &'a Cell<Outcome>,
     /// The start-at-sign-in row, when the host can read and write it.
     autostart: Option<Toggle<'a>>,
+    /// Active audio endpoints listed once when the window opened.
+    audio_devices: AudioDevices,
 }
 
 impl<'a> SettingsApp<'a> {
@@ -58,6 +68,7 @@ impl<'a> SettingsApp<'a> {
             status: None,
             outcome,
             autostart: None,
+            audio_devices: AudioDevices::default(),
         }
     }
 
@@ -67,11 +78,16 @@ impl<'a> SettingsApp<'a> {
         self
     }
 
+    /// Supplies the active audio endpoints to offer in the device menus.
+    pub(crate) fn with_audio_devices(mut self, devices: AudioDevices) -> Self {
+        self.audio_devices = devices;
+        self
+    }
+
     /// Draws one frame.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         self.record_keys(ui.ctx());
         let errors = Errors::of(&self.draft.to_config());
-        let mut request = None;
 
         let actions = egui::Panel::bottom("actions").show(ui, |ui| {
             ui.add_space(6.0);
@@ -99,28 +115,31 @@ impl<'a> SettingsApp<'a> {
 
         let frame = egui::Frame::central_panel(ui.style());
         let margin = frame.inner_margin.bottomf();
-        let form = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            egui::Grid::new("settings")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    if self.fields(ui, &errors) {
-                        request = Some(Request::Browse);
-                    }
-                })
-                .response
-                .rect
-        });
+        let form = egui::CentralPanel::default()
+            .frame(frame)
+            .show(ui, |ui| ui.scope(|ui| self.fields(ui, &errors)));
 
         fit_height(
             ui.ctx(),
-            form.inner.bottom() + margin + actions.response.rect.height(),
+            form.inner.response.rect.bottom() + margin + actions.response.rect.height(),
         );
-        request
+        form.inner.inner.then_some(Request::Browse)
     }
 
-    /// Lays out the form rows. Returns whether Browse was clicked.
+    /// Lays out the form sections. Returns whether Browse was clicked.
     fn fields(&mut self, ui: &mut egui::Ui, errors: &Errors) -> bool {
+        let browse = section(ui, "Clips", |ui| self.clip_fields(ui, errors));
+        ui.separator();
+        section(ui, "Video", |ui| self.video_fields(ui, errors));
+        ui.separator();
+        section(ui, "Audio", |ui| self.audio_fields(ui, errors));
+        ui.separator();
+        section(ui, "General", |ui| self.general_fields(ui));
+        browse
+    }
+
+    /// Lays out the clip settings. Returns whether Browse was clicked.
+    fn clip_fields(&mut self, ui: &mut egui::Ui, errors: &Errors) -> bool {
         let draft = &mut self.draft;
         let mut browse = false;
 
@@ -154,7 +173,12 @@ impl<'a> SettingsApp<'a> {
                 }
             }
         });
+        browse
+    }
 
+    /// Lays out the video settings.
+    fn video_fields(&mut self, ui: &mut egui::Ui, errors: &Errors) {
+        let draft = &mut self.draft;
         row(ui, "Frame rate", errors.fps.as_deref(), |ui| {
             menu(ui, "fps", &mut draft.fps, &self.fps_options, "fps");
         });
@@ -162,21 +186,6 @@ impl<'a> SettingsApp<'a> {
         row(ui, "Video bitrate", errors.video_bitrate.as_deref(), |ui| {
             let range = &VIDEO_BITRATE_KBPS_RANGE;
             ui.add(number(&mut draft.video_bitrate_kbps, range, 100.0).suffix(" kbit/s"));
-        });
-
-        row(ui, "Audio", errors.audio_bitrate.as_deref(), |ui| {
-            ui.checkbox(&mut draft.audio_enabled, "Record system audio");
-            ui.add_enabled_ui(draft.audio_enabled, |ui| {
-                let bitrate = &mut draft.audio_bitrate_kbps;
-                menu(ui, "audio_bitrate", bitrate, &AUDIO_BITRATES_KBPS, "kbit/s");
-            });
-        });
-
-        row(ui, "", None, |ui| {
-            ui.add_enabled_ui(draft.audio_enabled, |ui| {
-                ui.checkbox(&mut draft.mic_enabled, "Record microphone")
-                    .on_disabled_hover_text("Turn on system audio to record the microphone.");
-            });
         });
 
         row(ui, "Stretch to", errors.stretch_to.as_deref(), |ui| {
@@ -188,9 +197,15 @@ impl<'a> SettingsApp<'a> {
                 ui.add(number(&mut draft.stretch.height, range, 1.0));
             });
         });
+    }
 
-        row(ui, "Sound", None, |ui| {
-            ui.checkbox(&mut draft.save_sound, "Play a sound when a clip is saved");
+    /// Lays out app-wide settings, including Startup when supported.
+    fn general_fields(&mut self, ui: &mut egui::Ui) {
+        row(ui, "Save sound", None, |ui| {
+            ui.checkbox(
+                &mut self.draft.save_sound,
+                "Play a sound when a clip is saved",
+            );
         });
         if let Some(toggle) = &mut self.autostart {
             let error = toggle.error();
@@ -203,13 +218,91 @@ impl<'a> SettingsApp<'a> {
                 });
             });
             if let Some(note) = toggle.note() {
-                ui.label("");
-                ui.weak(note);
-                ui.end_row();
+                note_row(ui, note);
             }
         }
+    }
 
-        browse
+    /// Lays out the system audio and microphone rows.
+    fn audio_fields(&mut self, ui: &mut egui::Ui, errors: &Errors) {
+        let draft = &mut self.draft;
+        let devices_known = self.audio_devices.error.is_none();
+        row(ui, "System audio", errors.audio_bitrate.as_deref(), |ui| {
+            ui.checkbox(&mut draft.audio_enabled, "Record system audio");
+            ui.add_enabled_ui(draft.audio_enabled, |ui| {
+                let bitrate = &mut draft.audio_bitrate_kbps;
+                menu(ui, "audio_bitrate", bitrate, &AUDIO_BITRATES_KBPS, "kbit/s");
+            });
+        });
+
+        row(ui, "Output device", errors.audio_device.as_deref(), |ui| {
+            ui.add_enabled_ui(draft.audio_enabled, |ui| {
+                device_menu(
+                    ui,
+                    "audio_device",
+                    &mut draft.audio_device,
+                    &self.audio_devices.outputs,
+                    devices_known,
+                );
+            });
+        });
+        if let Some(error) = &self.audio_devices.error {
+            note_row(ui, error);
+        }
+        if draft.audio_enabled
+            && audio::is_bluetooth_hands_free_selected(
+                draft.audio_device.as_deref(),
+                &self.audio_devices.outputs,
+            )
+        {
+            note_row(
+                ui,
+                "Using a Bluetooth hands-free output switches the headset to low-quality mono audio.",
+            );
+        }
+
+        row(ui, "Output volume", errors.audio_volume.as_deref(), |ui| {
+            ui.add_enabled_ui(draft.audio_enabled, |ui| {
+                ui.add(volume_slider(&mut draft.audio_volume));
+            });
+        });
+
+        row(ui, "Microphone", None, |ui| {
+            ui.add_enabled_ui(draft.audio_enabled, |ui| {
+                ui.checkbox(&mut draft.mic_enabled, "Record microphone")
+                    .on_disabled_hover_text("Turn on system audio to record the microphone.");
+            });
+        });
+
+        let mic_active = draft.audio_enabled && draft.mic_enabled;
+        row(ui, "Input device", errors.mic_device.as_deref(), |ui| {
+            ui.add_enabled_ui(mic_active, |ui| {
+                device_menu(
+                    ui,
+                    "mic_device",
+                    &mut draft.mic_device,
+                    &self.audio_devices.inputs,
+                    devices_known,
+                );
+            });
+        });
+        if mic_active
+            && audio::is_bluetooth_hands_free_selected(
+                draft.mic_device.as_deref(),
+                &self.audio_devices.inputs,
+            )
+        {
+            note_row(
+                ui,
+                "Using a Bluetooth headset mic switches the headset to low-quality mono audio.",
+            );
+        }
+
+        row(ui, "Input volume", errors.mic_volume.as_deref(), |ui| {
+            ui.add_enabled_ui(mic_active, |ui| {
+                ui.add(volume_slider(&mut draft.mic_volume));
+            });
+        });
     }
 
     /// Routes this frame's key events to the recorder while it records, so
@@ -331,6 +424,18 @@ fn fit_height(ctx: &egui::Context, height: f32) {
     }
 }
 
+/// A full-width heading above a grid that shares its label column width with
+/// the other sections.
+fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.heading(title);
+    egui::Grid::new(title)
+        .num_columns(2)
+        .min_col_width(LABEL_COLUMN_WIDTH)
+        .spacing([12.0, 5.0])
+        .show(ui, add)
+        .inner
+}
+
 /// One labelled grid row, with the field's error on a row of its own below.
 fn row(ui: &mut egui::Ui, label: &str, error: Option<&str>, add: impl FnOnce(&mut egui::Ui)) {
     ui.label(label);
@@ -354,6 +459,57 @@ fn number<'v>(
         .range(range.clone())
         .clamp_existing_to_range(false)
         .speed(speed)
+}
+
+/// A weak helper note placed under the previous row's control column,
+/// wrapped to the menu width so long notes never widen the fixed-width form.
+fn note_row(ui: &mut egui::Ui, note: &str) {
+    ui.label("");
+    ui.scope(|ui| {
+        ui.set_max_width(DEVICE_MENU_WIDTH);
+        ui.weak(note);
+    });
+    ui.end_row();
+}
+
+/// A volume slider over [`AUDIO_VOLUME_RANGE`] that keeps out-of-range values
+/// from the file intact so their validation error stays visible.
+fn volume_slider(value: &mut u32) -> egui::Slider<'_> {
+    egui::Slider::new(value, AUDIO_VOLUME_RANGE)
+        .clamping(egui::SliderClamping::Edits)
+        .suffix("%")
+}
+
+/// A drop-down menu of audio endpoints, always offering System default first
+/// and preserving a saved ID that is missing from `devices` until the user
+/// picks another.
+fn device_menu(
+    ui: &mut egui::Ui,
+    id: &str,
+    selection: &mut Option<String>,
+    devices: &[AudioDevice],
+    devices_known: bool,
+) {
+    let selected_text = audio::selected_label(selection.as_deref(), devices, devices_known);
+    let default_text = audio::default_label(devices);
+    let missing_label =
+        audio::missing_selection_label(selection.as_deref(), devices, devices_known);
+    egui::ComboBox::from_id_salt(id)
+        .width(DEVICE_MENU_WIDTH)
+        .truncate()
+        .selected_text(selected_text)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(selection, None, &default_text);
+            if let Some(label) = missing_label
+                && let Some(current_id) = selection.clone()
+            {
+                ui.selectable_value(selection, Some(current_id), label);
+            }
+            for device in devices {
+                let label = audio::display_name(device, devices);
+                ui.selectable_value(selection, Some(device.id.clone()), label);
+            }
+        });
 }
 
 /// A drop-down menu over `options`. A current value missing from `options`
@@ -656,9 +812,82 @@ mod tests {
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome).with_autostart(&fake);
         let ctx = egui::Context::default();
         let (size, output) = settle(&ctx, &mut app);
-        assert!((150.0..450.0).contains(&size.y), "{size:?}");
+        assert!((250.0..600.0).contains(&size.y), "{size:?}");
         let viewport = output.viewport_output.get(&egui::ViewportId::ROOT).unwrap();
         assert_eq!(viewport.repaint_delay, std::time::Duration::MAX);
+    }
+
+    #[test]
+    fn audio_controls_settle_and_preserve_unavailable_devices_on_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = Cell::new(Outcome::Cancelled);
+        let devices = AudioDevices {
+            outputs: vec![
+                AudioDevice {
+                    id: "speakers".to_owned(),
+                    name: "Speakers (USB)".to_owned(),
+                    is_default: true,
+                    is_bluetooth_hands_free: false,
+                },
+                AudioDevice {
+                    id: "bt-out-hfp".to_owned(),
+                    name: "Headset Hands-Free AG Audio".to_owned(),
+                    is_default: false,
+                    is_bluetooth_hands_free: true,
+                },
+            ],
+            inputs: vec![AudioDevice {
+                id: "bt-hfp".to_owned(),
+                name: "Headset Hands-Free".to_owned(),
+                is_default: false,
+                is_bluetooth_hands_free: true,
+            }],
+            error: None,
+        };
+        let loaded = Config {
+            audio_enabled: true,
+            audio_device: Some("unplugged-headset".to_owned()),
+            audio_volume: 75,
+            mic_enabled: true,
+            mic_device: Some("bt-hfp".to_owned()),
+            mic_volume: 150,
+            ..sample()
+        };
+        let mut app =
+            SettingsApp::new(config(&dir), loaded.clone(), &outcome).with_audio_devices(devices);
+        let ctx = egui::Context::default();
+        let (with_bt_note, output) = settle(&ctx, &mut app);
+        let viewport = output.viewport_output.get(&egui::ViewportId::ROOT).unwrap();
+        assert_eq!(viewport.repaint_delay, std::time::Duration::MAX);
+
+        // Changing another field preserves the unavailable output device ID.
+        app.draft.audio_volume = 90;
+        let saved_output = save(&mut app);
+        assert!(closed(&saved_output));
+        assert_eq!(outcome.get(), Outcome::Saved);
+        assert_eq!(
+            Config::load(&config(&dir)).unwrap(),
+            Config {
+                audio_volume: 90,
+                ..loaded
+            }
+        );
+
+        // Switching mic back to System default hides the Bluetooth note.
+        app.draft.mic_device = None;
+        let (without_bt_note, _) = settle(&ctx, &mut app);
+        assert!(
+            without_bt_note.y < with_bt_note.y,
+            "{without_bt_note:?} vs {with_bt_note:?}"
+        );
+
+        // Selecting a Bluetooth hands-free output shows an output note too.
+        app.draft.audio_device = Some("bt-out-hfp".to_owned());
+        let (with_bt_out_note, _) = settle(&ctx, &mut app);
+        assert!(
+            with_bt_out_note.y > without_bt_note.y,
+            "{with_bt_out_note:?} vs {without_bt_note:?}"
+        );
     }
 
     /// Runs headless frames like a window would: each requested inner size
@@ -707,6 +936,53 @@ mod tests {
     }
 
     #[test]
+    fn settings_draw_in_section_order_with_aligned_controls() {
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = Cell::new(Outcome::Cancelled);
+        let fake = Fake::new(Autostart::On);
+        let mut app = SettingsApp::new(config(&dir), sample(), &outcome).with_autostart(&fake);
+        let (_, output) = settle(&egui::Context::default(), &mut app);
+        let position = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing label: {label}"))
+        };
+        let rows = [
+            "Clips",
+            "Output folder",
+            "Clip length",
+            "Hotkey",
+            "Video",
+            "Frame rate",
+            "Video bitrate",
+            "Stretch to",
+            "Audio",
+            "System audio",
+            "Output device",
+            "Output volume",
+            "Microphone",
+            "Input device",
+            "Input volume",
+            "General",
+            "Save sound",
+            "Startup",
+        ];
+        for &[above, below] in rows.array_windows() {
+            assert!(position(above).y < position(below).y, "{above} vs {below}");
+        }
+
+        let control_x = position("On").x;
+        for label in ["Record system audio", "Play a sound when a clip is saved"] {
+            assert!((position(label).x - control_x).abs() < 1.0, "{label}");
+        }
+    }
+
+    #[test]
     fn window_height_follows_the_form() {
         let dir = tempfile::tempdir().unwrap();
         let outcome = Cell::new(Outcome::Cancelled);
@@ -714,7 +990,7 @@ mod tests {
         let ctx = egui::Context::default();
         let (valid, _) = settle(&ctx, &mut app);
         assert!((valid.x - WINDOW_WIDTH).abs() < f32::EPSILON);
-        assert!((150.0..400.0).contains(&valid.y), "{valid:?}");
+        assert!((250.0..550.0).contains(&valid.y), "{valid:?}");
 
         app.draft.clip_seconds = 1;
         let (invalid, _) = settle(&ctx, &mut app);
