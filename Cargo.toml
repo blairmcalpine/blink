@@ -25,7 +25,7 @@ windows = "0.62"
 # clipboard: no wgpu, no accessibility, no Wayland. `x11` gives Linux a window
 # backend and adds nothing on Windows or macOS.
 [workspace.dependencies.eframe]
-version = "=0.37.0"
+version = "=0.38.0"
 default-features = false
 features = ["clipboard", "default_fonts", "glow", "x11"]
 
