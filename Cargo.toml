@@ -19,7 +19,7 @@ tempfile = "3"
 thiserror = "2"
 toml = "1"
 tracing = "0.1"
-windows = "0.62"
+windows = "0.101"
 
 # The OpenGL (glow) renderer only, with egui's bundled fonts and the system
 # clipboard: no wgpu, no accessibility, no Wayland. `x11` gives Linux a window
