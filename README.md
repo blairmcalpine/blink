@@ -4,7 +4,7 @@
 
 <h1 align="center">blink</h1>
 
-<p align="center">A bare-bones screen clipper.</p>
+<p align="center">The fastest, simplest screen clipper.</p>
 
 blink sits in the system tray and keeps the last 30 seconds of your screen,
 game audio, and microphone. Press **F8** and that moment is saved as an MP4.
