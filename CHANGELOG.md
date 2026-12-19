@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.6](https://github.com/blairmcalpine/blink/compare/v0.0.5...v0.0.6) - 2026-12-19
+
+### Added
+
+- refresh the settings window, icon, and README ([#32](https://github.com/blairmcalpine/blink/pull/32))
+- default the save hotkey to F8 ([#34](https://github.com/blairmcalpine/blink/pull/34))
+
+### Other
+
+- *(deps)* bump tray-icon from 0.26.1 to 0.28.0 ([#30](https://github.com/blairmcalpine/blink/pull/30))
+- *(deps)* bump global-hotkey from 0.10.0 to 0.11.0 ([#29](https://github.com/blairmcalpine/blink/pull/29))
+- *(deps)* bump windows from 0.62.2 to 0.101.0 ([#27](https://github.com/blairmcalpine/blink/pull/27))
+- update Cargo.toml dependencies
+- *(deps)* bump eframe from 0.37.0 to 0.38.0 ([#28](https://github.com/blairmcalpine/blink/pull/28))
+
 ## [0.0.5](https://github.com/blairmcalpine/blink/compare/v0.0.4...v0.0.5) - 2026-12-05
 
 ### Added
