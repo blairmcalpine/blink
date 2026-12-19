@@ -1,5 +1,16 @@
 # Contributing to blink
 
+blink captures with DXGI desktop duplication, encodes with NVENC, and saves a
+clip by remuxing already-encoded packets without re-encoding. Windows is the
+only runtime; `cargo check`, `cargo test`, and `cargo clippy` also work on
+macOS and Linux through `cfg(windows)` gating.
+
+- [Architecture](docs/ARCHITECTURE.md): design, crate layout, unsafe and
+  performance rules. Items marked **needs hardware verification** there are
+  still open.
+- [Benchmarking](docs/BENCHMARKING.md): measuring in-game impact.
+- [Code signing](docs/CODE_SIGNING.md): signing policy, team roles, and privacy.
+
 ## Prerequisites
 
 ### Rust
@@ -76,7 +87,7 @@ Run `just check` before opening a PR; it must pass the same checks as CI.
 | `just machete` | Detect unused dependencies |
 | `just notices-check` | Fail if `THIRD-PARTY-NOTICES.txt` is out of date |
 | `just notices` | Regenerate `THIRD-PARTY-NOTICES.txt`; run it after any dependency change |
-| `just icon` | Regenerate `crates/blink-app/assets/blink.ico` after changing the tray icon drawing |
+| `just icon` | Regenerate `crates/blink-app/assets/blink.ico` and `docs/icon.png` after changing the icon drawing in `blink_ui::icon` |
 | `just check` | All of the above except `just fmt`, `just notices`, and `just icon` |
 
 ## Code rules
@@ -113,8 +124,10 @@ Use a dedicated PR; Dependabot does not update `rust-toolchain.toml`.
   `feat: add a clip-saved sound` or `fix(capture): recover from a TDR`. CI checks
   titles, which become squash commit messages and drive release versions.
   Individual commits need no specific format.
-- Contributions are dual licensed MIT/Apache-2.0 as described in the
-  [README](README.md#contribution).
+- Unless you explicitly state otherwise, any contribution intentionally
+  submitted for inclusion in the work by you, as defined in the Apache-2.0
+  license, shall be dual licensed as MIT or Apache-2.0, without any additional
+  terms or conditions.
 
 ## Releasing
 
@@ -128,15 +141,17 @@ tag defines the release; all crates share a version and none publish to crates.i
    wording in the release PR if needed.
 2. Merge to tag the merge commit `v{version}` and draft a GitHub release
    using the new changelog entry.
-3. The workflow builds the tagged MSI on `windows-latest`, signs it when
-   configured, attaches it and `.sha256`, then publishes. SignPath waits up to
-   one hour for maintainer approval.
+3. The workflow builds the tagged MSI on `windows-latest`, attaches it and
+   `.sha256`, then publishes. Releases are currently unsigned; once signing is
+   set up, the workflow signs the MSI first and SignPath waits up to one hour
+   for maintainer approval.
 
 ### Code signing
 
-The publish job uses SignPath Foundation ([policy](docs/CODE_SIGNING.md))
-when `SIGNPATH_PROJECT_SLUG` is set; otherwise releases are unsigned.
-After approval:
+Releases are **not signed yet**: SignPath Foundation approval is pending
+([policy](docs/CODE_SIGNING.md)), and the `SIGNPATH_*` repository variables
+are unset, so the publish job skips signing. Until then, users see
+SmartScreen's **Unknown publisher** warning. After approval:
 
 1. In SignPath, link the project to the GitHub.com trusted build system and
    paste `packaging/windows/signpath-artifact-configuration.xml` into its
