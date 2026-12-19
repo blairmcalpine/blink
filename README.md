@@ -21,9 +21,12 @@ MP4, with minimal impact on your frame rate.
    [latest release](https://github.com/blairmcalpine/blink/releases/latest).
 2. Run it. No administrator rights are needed.
 
-If Windows shows **Windows protected your PC**, choose **More info** and then
-**Run anyway**. Releases are not code-signed yet
-([signing policy](docs/CODE_SIGNING.md)).
+> [!NOTE]
+> blink isn't code-signed yet, so Windows warns about it. Your browser may
+> say the download isn't commonly downloaded; keep the file. When you run it,
+> Windows shows **Windows protected your PC** with an **Unknown publisher**;
+> choose **More info**, then **Run anyway**. This will go away once signing
+> is approved. [More about signing](docs/CODE_SIGNING.md).
 
 ## Use
 

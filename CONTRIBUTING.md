@@ -141,15 +141,17 @@ tag defines the release; all crates share a version and none publish to crates.i
    wording in the release PR if needed.
 2. Merge to tag the merge commit `v{version}` and draft a GitHub release
    using the new changelog entry.
-3. The workflow builds the tagged MSI on `windows-latest`, signs it when
-   configured, attaches it and `.sha256`, then publishes. SignPath waits up to
-   one hour for maintainer approval.
+3. The workflow builds the tagged MSI on `windows-latest`, attaches it and
+   `.sha256`, then publishes. Releases are currently unsigned; once signing is
+   set up, the workflow signs the MSI first and SignPath waits up to one hour
+   for maintainer approval.
 
 ### Code signing
 
-The publish job uses SignPath Foundation ([policy](docs/CODE_SIGNING.md))
-when `SIGNPATH_PROJECT_SLUG` is set; otherwise releases are unsigned.
-After approval:
+Releases are **not signed yet**: SignPath Foundation approval is pending
+([policy](docs/CODE_SIGNING.md)), and the `SIGNPATH_*` repository variables
+are unset, so the publish job skips signing. Until then, users see
+SmartScreen's **Unknown publisher** warning. After approval:
 
 1. In SignPath, link the project to the GitHub.com trusted build system and
    paste `packaging/windows/signpath-artifact-configuration.xml` into its
