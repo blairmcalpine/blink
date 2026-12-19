@@ -16,12 +16,16 @@ use crate::audio::{self, AudioDevice, AudioDevices};
 use crate::autostart::{AutostartSetting, Toggle};
 use crate::draft::{Draft, Errors, SaveDecision, decide, fps_choices};
 use crate::keys::{Recorder, Step};
+use crate::theme;
 
 /// Whether this platform has a native folder picker for Browse.
 const CAN_BROWSE: bool = cfg!(any(windows, target_os = "macos"));
 
 /// The window's width, in points. Its height follows the form.
 const WINDOW_WIDTH: f32 = 460.0;
+
+/// Margin around the form and the action bar, in points.
+const WINDOW_MARGIN: i8 = 16;
 
 /// Shared label column width, in points, across all sections.
 const LABEL_COLUMN_WIDTH: f32 = 110.0;
@@ -89,8 +93,10 @@ impl<'a> SettingsApp<'a> {
         self.record_keys(ui.ctx());
         let errors = Errors::of(&self.draft.to_config());
 
-        let actions = egui::Panel::bottom("actions").show(ui, |ui| {
-            ui.add_space(6.0);
+        let bar = egui::Frame::new()
+            .fill(ui.visuals().panel_fill)
+            .inner_margin(egui::Margin::symmetric(WINDOW_MARGIN, 12));
+        let actions = egui::Panel::bottom("actions").frame(bar).show(ui, |ui| {
             let status = self
                 .status
                 .as_ref()
@@ -102,18 +108,22 @@ impl<'a> SettingsApp<'a> {
             let buttons = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.allocate_ui_with_layout(buttons, layout, |ui| {
-                let save = ui.add_enabled(errors.is_empty(), egui::Button::new("Save"));
-                if save.clicked() {
+                let size = egui::vec2(72.0, 0.0);
+                let (fill, text) = theme::primary(ui.visuals());
+                let save = egui::Button::new(egui::RichText::new("Save").color(text))
+                    .fill(fill)
+                    .stroke(egui::Stroke::NONE)
+                    .min_size(size);
+                if ui.add_enabled(errors.is_empty(), save).clicked() {
                     self.save(ui.ctx());
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.add(egui::Button::new("Cancel").min_size(size)).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.add_space(6.0);
         });
 
-        let frame = egui::Frame::central_panel(ui.style());
+        let frame = egui::Frame::central_panel(ui.style()).inner_margin(WINDOW_MARGIN);
         let margin = frame.inner_margin.bottomf();
         let form = egui::CentralPanel::default()
             .frame(frame)
@@ -431,14 +441,14 @@ fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) ->
     egui::Grid::new(title)
         .num_columns(2)
         .min_col_width(LABEL_COLUMN_WIDTH)
-        .spacing([12.0, 5.0])
+        .spacing([12.0, 6.0])
         .show(ui, add)
         .inner
 }
 
 /// One labelled grid row, with the field's error on a row of its own below.
 fn row(ui: &mut egui::Ui, label: &str, error: Option<&str>, add: impl FnOnce(&mut egui::Ui)) {
-    ui.label(label);
+    ui.weak(label);
     ui.horizontal(add);
     ui.end_row();
     if let Some(error) = error {
@@ -534,6 +544,13 @@ mod tests {
     use crate::autostart::tests::Fake;
     use crate::draft::tests::sample;
 
+    /// A context styled like the settings window.
+    fn themed() -> egui::Context {
+        let ctx = egui::Context::default();
+        crate::configure(&ctx);
+        ctx
+    }
+
     /// The settings file in the scratch directory `dir`.
     fn config(dir: &tempfile::TempDir) -> PathBuf {
         dir.path().join("config.toml")
@@ -556,7 +573,7 @@ mod tests {
 
     /// Presses Save during one headless frame.
     fn save(app: &mut SettingsApp<'_>) -> egui::FullOutput {
-        let ctx = egui::Context::default();
+        let ctx = themed();
         discard_textures(ctx.run_ui(egui::RawInput::default(), |ui| app.save(ui.ctx())))
     }
 
@@ -588,7 +605,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outcome = Cell::new(Outcome::Cancelled);
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome);
-        let ctx = egui::Context::default();
+        let ctx = themed();
         frame(&ctx, &mut app, Vec::new());
 
         app.recorder.start();
@@ -618,7 +635,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outcome = Cell::new(Outcome::Cancelled);
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome);
-        let ctx = egui::Context::default();
+        let ctx = themed();
         app.recorder.start();
         frame(
             &ctx,
@@ -810,7 +827,7 @@ mod tests {
         let outcome = Cell::new(Outcome::Cancelled);
         let fake = Fake::new(Autostart::DisabledByWindows);
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome).with_autostart(&fake);
-        let ctx = egui::Context::default();
+        let ctx = themed();
         let (size, output) = settle(&ctx, &mut app);
         assert!((250.0..600.0).contains(&size.y), "{size:?}");
         let viewport = output.viewport_output.get(&egui::ViewportId::ROOT).unwrap();
@@ -855,7 +872,7 @@ mod tests {
         };
         let mut app =
             SettingsApp::new(config(&dir), loaded.clone(), &outcome).with_audio_devices(devices);
-        let ctx = egui::Context::default();
+        let ctx = themed();
         let (with_bt_note, output) = settle(&ctx, &mut app);
         let viewport = output.viewport_output.get(&egui::ViewportId::ROOT).unwrap();
         assert_eq!(viewport.repaint_delay, std::time::Duration::MAX);
@@ -926,7 +943,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outcome = Cell::new(Outcome::Cancelled);
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome);
-        let ctx = egui::Context::default();
+        let ctx = themed();
         let (_, output) = settle(&ctx, &mut app);
         assert!(output.shapes.len() > 10, "{}", output.shapes.len());
         assert!(!closed(&output));
@@ -941,7 +958,7 @@ mod tests {
         let outcome = Cell::new(Outcome::Cancelled);
         let fake = Fake::new(Autostart::On);
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome).with_autostart(&fake);
-        let (_, output) = settle(&egui::Context::default(), &mut app);
+        let (_, output) = settle(&themed(), &mut app);
         let position = |label: &str| {
             output
                 .shapes
@@ -987,7 +1004,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outcome = Cell::new(Outcome::Cancelled);
         let mut app = SettingsApp::new(config(&dir), sample(), &outcome);
-        let ctx = egui::Context::default();
+        let ctx = themed();
         let (valid, _) = settle(&ctx, &mut app);
         assert!((valid.x - WINDOW_WIDTH).abs() < f32::EPSILON);
         assert!((250.0..550.0).contains(&valid.y), "{valid:?}");

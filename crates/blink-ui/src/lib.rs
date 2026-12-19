@@ -43,6 +43,11 @@ mod draft;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod keys;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
+)]
+mod theme;
 
 use std::cell::Cell;
 use std::path::Path;
@@ -126,6 +131,7 @@ pub fn run(
     }
     let create: eframe::AppCreator<'_> = Box::new(|cc| {
         configure(&cc.egui_ctx);
+        theme::install_system_font(&cc.egui_ctx);
         Ok(Box::new(app))
     });
     eframe::run_native("blink settings", options, create)?;
@@ -134,8 +140,10 @@ pub fn run(
     Ok(outcome)
 }
 
-/// Turns off egui behaviour that does not fit a small fixed-width form.
+/// Applies the window's theme and turns off egui behaviour that does not fit
+/// a small fixed-width form.
 fn configure(ctx: &egui::Context) {
+    theme::apply(ctx);
     ctx.options_mut(|options| {
         // Ctrl+plus and Ctrl+minus zoom would clip the window's fixed width.
         options.zoom_with_keyboard = false;
