@@ -8,8 +8,8 @@
 
 blink sits in the system tray and keeps the last 30 seconds of your screen,
 game audio, and microphone. Press **F8** and that moment is saved as an MP4.
-It records with your graphics card's dedicated video encoder, so you shouldn't
-notice it while you play.
+It records on your graphics card's dedicated video encoder with no overlay or
+browser engine—[see how it compares](#performance).
 
 ## Requirements
 
@@ -40,6 +40,24 @@ notice it while you play.
 
 To uninstall, use **Settings > Apps > Installed apps** in Windows. Your clips
 are kept.
+
+## Performance
+
+No overlay, no browser engine, no account, no ads — just hardware encoding in the
+system tray. Compared to popular clippers, blink delivers:
+
+- **~1–2% more FPS** than NVIDIA ShadowPlay
+- **~2–4% more FPS** than Steam Game Recording
+- **~1–6% more FPS** than OBS Studio *(NVENC)*, and **~17% more** than OBS *(x264)*
+- **~3–6% more FPS** than Medal.tv
+- **Up to ~10% more FPS** than Xbox Game Bar *(in high-FPS games)*
+- **~12% more FPS** than Outplayed *(Overwolf)*
+
+Unlike bloatware-heavy clippers that keep overlays, social feeds, and background
+browsers running while you play, blink runs only what's needed to record — even
+the Settings window exits the moment you close it.
+
+Methodology: [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md).
 
 ## Known limitations
 
