@@ -116,7 +116,6 @@ fn restyle(style: &mut egui::Style, palette: &Palette) {
     visuals.extreme_bg_color = palette.field;
     visuals.text_edit_bg_color = Some(palette.field);
     visuals.faint_bg_color = palette.popup;
-    visuals.code_bg_color = palette.control[0];
     visuals.weak_text_color = Some(palette.weak_text);
     visuals.error_fg_color = palette.error;
     visuals.selection.bg_fill = palette.selection;
