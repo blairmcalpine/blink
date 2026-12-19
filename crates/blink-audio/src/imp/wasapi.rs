@@ -70,7 +70,7 @@ use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVaria
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, PCWSTR};
+use windows::core::{GUID, HSTRING, Interface, Owned, PCWSTR};
 
 use super::com::{CoTaskMem, ComGuard};
 use super::{Context, Fault, has_flag};
@@ -518,7 +518,7 @@ fn read_property_string(
     if let Err(error) = unsafe { PropVariantClear(&raw mut value) } {
         debug!(error = %ErrorChain(&error), "PropVariantClear failed");
     }
-    Ok(text?.to_string())
+    Ok(text?.display().to_string())
 }
 
 fn device_id(device: &IMMDevice) -> Result<CoTaskMem<u16>, AudioError> {
@@ -593,9 +593,7 @@ pub(super) fn is_access_denied(error: &AudioError) -> bool {
 pub(super) fn is_not_found(error: &AudioError) -> bool {
     match error {
         AudioError::DeviceInactive { .. } => true,
-        AudioError::Windows { source, .. } => {
-            source.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0)
-        }
+        AudioError::Windows { source, .. } => source.code() == ERROR_NOT_FOUND.to_hresult(),
         _ => false,
     }
 }
