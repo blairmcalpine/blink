@@ -6,6 +6,8 @@
 
 <p align="center">A bare-bones screen clipper.</p>
 
+<!-- Promo video: the github.com/user-attachments link for blink-promo-v2.mp4 goes here once uploaded. -->
+
 blink sits in the system tray and keeps the last 30 seconds of your screen,
 game audio, and microphone. Press **F8** and that moment is saved as an MP4.
 It records with your graphics card's dedicated video encoder, so you shouldn't
