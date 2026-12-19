@@ -13,7 +13,8 @@ All crates live under `crates/`; see [crate roles and unsafe policy](docs/ARCHIT
 - `just fmt`, `just lint` (host + Windows clippy via `cargo xwin`), `just test`,
   `just miri`, `just deny`, `just doc`, `just machete`.
 - After dependency changes, run `just notices` for `THIRD-PARTY-NOTICES.txt`;
-  after tray drawing changes, run `just icon` for `crates/blink-app/assets/blink.ico`.
+  after icon drawing changes, run `just icon` for `crates/blink-app/assets/blink.ico`
+ and `docs/icon.png`.
   Stale notices or icon fail `just check`. See [recipes](CONTRIBUTING.md#recipes).
 - Use Conventional Commit PR titles (`feat: ...`, `fix(capture): ...`) for
   release-plz versioning; see [Releasing](CONTRIBUTING.md#releasing).

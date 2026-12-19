@@ -1,8 +1,9 @@
 //! The tray icon and `assets/blink.ico`, both drawn by [`blink_ui::icon`].
 //!
 //! `assets/blink.ico`, which `build.rs` embeds for Explorer and the
-//! installer, holds the drawing at several sizes; a test fails when it is
-//! stale, and `just icon` regenerates it.
+//! installer, holds the drawing at several sizes, and `docs/icon.png` holds
+//! it for the README. A test fails when either is stale, and `just icon`
+//! regenerates both.
 
 pub(crate) use blink_ui::icon::rgba;
 
@@ -17,6 +18,9 @@ mod tests {
     const ICO_SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
 
     const ICO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/blink.ico");
+
+    /// The icon shown at the top of the README.
+    const README_PNG_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/icon.png");
 
     /// An ICO file holding the drawing at each of `ICO_SIZES` as a PNG image.
     fn ico() -> Vec<u8> {
@@ -66,15 +70,13 @@ mod tests {
     }
 
     #[test]
-    fn ico_is_current() {
-        let expected = ico();
-        if std::env::var_os("BLINK_WRITE_ICON").is_some() {
-            std::fs::write(ICO_PATH, &expected).unwrap();
+    fn icon_files_are_current() {
+        for (path, expected) in [(ICO_PATH, ico()), (README_PNG_PATH, png(256))] {
+            if std::env::var_os("BLINK_WRITE_ICON").is_some() {
+                std::fs::write(path, &expected).unwrap();
+            }
+            let actual = std::fs::read(path).unwrap();
+            assert!(actual == expected, "{path} is out of date; run `just icon`");
         }
-        let actual = std::fs::read(ICO_PATH).unwrap();
-        assert!(
-            actual == expected,
-            "crates/blink-app/assets/blink.ico is out of date; run `just icon`"
-        );
     }
 }
