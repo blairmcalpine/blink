@@ -109,9 +109,8 @@ impl<'a> SettingsApp<'a> {
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.allocate_ui_with_layout(buttons, layout, |ui| {
                 let size = egui::vec2(72.0, 0.0);
-                let (fill, text) = theme::primary(ui.visuals());
-                let save = egui::Button::new(egui::RichText::new("Save").color(text))
-                    .fill(fill)
+                let save = egui::Button::new(egui::RichText::new("Save").color(theme::ON_ACCENT))
+                    .fill(theme::ACCENT)
                     .stroke(egui::Stroke::NONE)
                     .min_size(size);
                 if ui.add_enabled(errors.is_empty(), save).clicked() {
@@ -273,7 +272,7 @@ impl<'a> SettingsApp<'a> {
 
         row(ui, "Output volume", errors.audio_volume.as_deref(), |ui| {
             ui.add_enabled_ui(draft.audio_enabled, |ui| {
-                ui.add(volume_slider(&mut draft.audio_volume));
+                volume_slider(ui, &mut draft.audio_volume);
             });
         });
 
@@ -310,7 +309,7 @@ impl<'a> SettingsApp<'a> {
 
         row(ui, "Input volume", errors.mic_volume.as_deref(), |ui| {
             ui.add_enabled_ui(mic_active, |ui| {
-                ui.add(volume_slider(&mut draft.mic_volume));
+                volume_slider(ui, &mut draft.mic_volume);
             });
         });
     }
@@ -484,10 +483,15 @@ fn note_row(ui: &mut egui::Ui, note: &str) {
 
 /// A volume slider over [`AUDIO_VOLUME_RANGE`] that keeps out-of-range values
 /// from the file intact so their validation error stays visible.
-fn volume_slider(value: &mut u32) -> egui::Slider<'_> {
-    egui::Slider::new(value, AUDIO_VOLUME_RANGE)
-        .clamping(egui::SliderClamping::Edits)
-        .suffix("%")
+fn volume_slider(ui: &mut egui::Ui, value: &mut u32) {
+    ui.scope(|ui| {
+        ui.visuals_mut().selection.bg_fill = theme::ACCENT;
+        ui.add(
+            egui::Slider::new(value, AUDIO_VOLUME_RANGE)
+                .clamping(egui::SliderClamping::Edits)
+                .suffix("%"),
+        );
+    });
 }
 
 /// A drop-down menu of audio endpoints, always offering System default first

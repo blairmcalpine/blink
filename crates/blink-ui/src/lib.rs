@@ -38,6 +38,7 @@ mod autostart;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod draft;
+pub mod icon;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -119,7 +120,8 @@ pub fn run(
             .with_title("blink settings")
             .with_inner_size(app::INITIAL_SIZE)
             .with_resizable(false)
-            .with_maximize_button(false),
+            .with_maximize_button(false)
+            .with_icon(window_icon()),
         renderer: eframe::Renderer::Glow,
         centered: true,
         ..eframe::NativeOptions::default()
@@ -138,6 +140,17 @@ pub fn run(
     let outcome = outcome.get();
     tracing::info!(?outcome, "settings window closed");
     Ok(outcome)
+}
+
+/// The blink icon for the window's title bar and taskbar button, in place
+/// of eframe's default egui logo.
+fn window_icon() -> egui::IconData {
+    const SIZE: u32 = 64;
+    egui::IconData {
+        rgba: icon::rgba(SIZE),
+        width: SIZE,
+        height: SIZE,
+    }
 }
 
 /// Applies the window's theme and turns off egui behaviour that does not fit

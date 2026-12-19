@@ -1,10 +1,16 @@
-//! The settings window's look: a neutral dark and light palette, rounded
-//! controls, and the platform's UI font.
+//! The settings window's look: a neutral dark and light palette with the
+//! icon's amber on Save and slider fills, rounded controls, and the
+//! platform's UI font.
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontFamily, FontId, FontInsert, FontPriority,
     InsertFontFamily, Margin, Stroke, TextStyle, Theme,
 };
+
+pub(crate) use crate::icon::AMBER as ACCENT;
+
+/// Text on [`ACCENT`].
+pub(crate) const ON_ACCENT: Color32 = Color32::from_rgb(0x18, 0x18, 0x1A);
 
 /// Corner radius of buttons, fields, and menus.
 const CONTROL_RADIUS: u8 = 5;
@@ -27,12 +33,10 @@ struct Palette {
     text: Color32,
     strong_text: Color32,
     weak_text: Color32,
-    /// Selected text and menu items, and the filled part of sliders.
+    /// Selected text and menu items.
     selection: Color32,
     /// Text on [`Self::selection`] and the outline of a focused field.
     selection_stroke: Color32,
-    /// The fill and text of the button that confirms the window.
-    primary: (Color32, Color32),
     error: Color32,
 }
 
@@ -53,10 +57,6 @@ const DARK: Palette = Palette {
     weak_text: Color32::from_rgb(0x9A, 0x9A, 0xA3),
     selection: Color32::from_rgb(0x52, 0x52, 0x5B),
     selection_stroke: Color32::from_rgb(0xF4, 0xF4, 0xF5),
-    primary: (
-        Color32::from_rgb(0xEC, 0xEC, 0xEE),
-        Color32::from_rgb(0x18, 0x18, 0x1A),
-    ),
     error: Color32::from_rgb(0xF8, 0x71, 0x71),
 };
 
@@ -77,10 +77,6 @@ const LIGHT: Palette = Palette {
     weak_text: Color32::from_rgb(0x71, 0x71, 0x7A),
     selection: Color32::from_rgb(0xD4, 0xD4, 0xD8),
     selection_stroke: Color32::from_rgb(0x09, 0x09, 0x0B),
-    primary: (
-        Color32::from_rgb(0x18, 0x18, 0x1B),
-        Color32::from_rgb(0xFA, 0xFA, 0xFA),
-    ),
     error: Color32::from_rgb(0xDC, 0x26, 0x26),
 };
 
@@ -88,15 +84,6 @@ const LIGHT: Palette = Palette {
 pub(crate) fn apply(ctx: &egui::Context) {
     ctx.style_mut_of(Theme::Dark, |style| restyle(style, &DARK));
     ctx.style_mut_of(Theme::Light, |style| restyle(style, &LIGHT));
-}
-
-/// The fill and text color of the current theme's primary button.
-pub(crate) const fn primary(visuals: &egui::Visuals) -> (Color32, Color32) {
-    if visuals.dark_mode {
-        DARK.primary
-    } else {
-        LIGHT.primary
-    }
 }
 
 fn restyle(style: &mut egui::Style, palette: &Palette) {
