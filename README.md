@@ -4,15 +4,16 @@
 
 <h1 align="center">blink</h1>
 
-<p align="center">A bare-bones screen clipper for Windows.</p>
+<p align="center">A bare-bones screen clipper.</p>
 
 blink sits in the system tray and keeps the last 30 seconds of your screen,
-game audio, and microphone. Press **Alt+F10** and that moment is saved as an
-MP4, with minimal impact on your frame rate.
+game audio, and microphone. Press **F8** and that moment is saved as an MP4.
+It records with your graphics card's dedicated video encoder, so you shouldn't
+notice it while you play.
 
 ## Requirements
 
-- Windows 10 or 11 (64-bit)
+- Windows 10 or 11 (64-bit). Only Windows is supported for now.
 - An NVIDIA graphics card with driver 531.61 or newer
 
 ## Install
@@ -30,7 +31,7 @@ MP4, with minimal impact on your frame rate.
 
 ## Use
 
-- Press **Alt+F10** to save a clip. A chime means it saved; a lower tone means
+- Press **F8** to save a clip. A chime means it saved; a lower tone means
   it failed.
 - Clips go to `Videos\blink`.
 - Right-click the tray icon to save a clip, open your clips, or open

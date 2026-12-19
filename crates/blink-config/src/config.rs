@@ -166,11 +166,8 @@ impl Default for Config {
             output_dir: default_output_dir().unwrap_or_default(),
             clip_seconds: 30,
             hotkey: Hotkey {
-                modifiers: Modifiers {
-                    alt: true,
-                    ..Modifiers::default()
-                },
-                key: Key::F10,
+                modifiers: Modifiers::default(),
+                key: Key::F8,
             },
             fps: 60,
             video_bitrate_kbps: 20_000,
@@ -397,7 +394,7 @@ mod tests {
     fn defaults_match_spec() {
         let config = Config::default();
         assert_eq!(config.clip_seconds, 30);
-        assert_eq!(config.hotkey.to_string(), "Alt+F10");
+        assert_eq!(config.hotkey.to_string(), "F8");
         assert_eq!(config.fps, 60);
         assert_eq!(config.video_bitrate_kbps, 20_000);
         assert!(config.audio_enabled);
