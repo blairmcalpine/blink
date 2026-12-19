@@ -62,7 +62,7 @@ mod imp {
     use std::path::Path;
 
     use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
-    use windows::core::{HRESULT, HSTRING};
+    use windows::core::{HSTRING, WIN32_ERROR};
 
     pub(super) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
         let from = HSTRING::from(from);
@@ -76,12 +76,11 @@ mod imp {
     /// Unwraps a Win32 error code from its `HRESULT` so [`io::Error::kind`]
     /// recognizes it.
     fn io_error(error: windows::core::Error) -> io::Error {
-        let code = error.code();
-        let win32 = code.0.cast_unsigned() & 0xFFFF;
-        match i32::try_from(win32) {
-            Ok(raw) if HRESULT::from_win32(win32) == code => io::Error::from_raw_os_error(raw),
-            _ => io::Error::other(error),
-        }
+        let Some(win32) = WIN32_ERROR::from_error(&error) else {
+            return io::Error::other(error);
+        };
+        i32::try_from(win32.0)
+            .map_or_else(|_| io::Error::other(error), io::Error::from_raw_os_error)
     }
 }
 
