@@ -3210,7 +3210,7 @@ Used by:
   either 1.19.0 (https://github.com/rayon-rs/either)
   euclid 0.22.14 (https://github.com/servo/euclid)
   flate2 1.1.11 (https://github.com/rust-lang/flate2-rs)
-  global-hotkey 0.10.0 (https://github.com/tauri-apps/global-hotkey)
+  global-hotkey 0.11.0 (https://github.com/tauri-apps/global-hotkey)
   hashbrown 0.17.1 (https://github.com/rust-lang/hashbrown)
   itertools 0.15.0 (https://github.com/rust-itertools/itertools)
   lazy_static 1.5.1 (https://github.com/rust-lang-nursery/lazy-static.rs)

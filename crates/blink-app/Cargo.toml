@@ -41,7 +41,7 @@ embed-resource = "3"
 anyhow.workspace = true
 blink-capture = { path = "../blink-capture" }
 blink-mux = { path = "../blink-mux" }
-global-hotkey = "0.10"
+global-hotkey = "0.11"
 rfd.workspace = true
 time = { version = "0.3", default-features = false, features = ["local-offset", "std"] }
 tracing-appender = "0.2"
