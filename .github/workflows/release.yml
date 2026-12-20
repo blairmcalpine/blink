@@ -118,9 +118,20 @@ jobs:
     with:
       ref: ${{ needs.release.outputs.tag }}
 
+  package-macos:
+    name: package-macos
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      ref: ${{ needs.release.outputs.tag }}
+
   publish:
     name: publish
-    needs: [release, package]
+    needs: [release, package, package-macos]
     runs-on: ubuntu-latest
     # Covers the wait for a manual approval of the signing request.
     timeout-minutes: 70
@@ -154,14 +165,21 @@ jobs:
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: dist
 
-      - name: Write the checksum
+      - name: Download the macOS DMG
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blink-macos-universal
+          path: dist
+
+      - name: Write the checksums
         working-directory: dist
         run: |
-          for msi in *.msi; do
-            sha256sum "$msi" > "$msi.sha256"
+          for asset in *.msi *.dmg; do
+            [ -e "$asset" ] || continue
+            sha256sum "$asset" > "$asset.sha256"
           done
 
-      - name: Attach the MSI to the release
+      - name: Attach release assets
         run: gh release upload "$TAG" dist/* --clobber
 
       - name: Publish the release
