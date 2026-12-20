@@ -12,17 +12,17 @@ use blink_sys::ErrorChain;
 
 use self::api::Api;
 use self::session::{Bitstream, PictureInput, Registered, Session};
-use crate::annexb::parameter_sets;
-use crate::config::bitrate_bps;
-use crate::ffi::{
+use super::ffi::{
     NV_ENC_BUFFER_FORMAT_ARGB, NV_ENC_BUFFER_FORMAT_NV12, NV_ENC_CODEC_H264_GUID, NV_ENC_CONFIG,
     NV_ENC_INITIALIZE_PARAMS, NV_ENC_PIC_FLAG_FORCEIDR, NV_ENC_PIC_FLAG_OUTPUT_SPSPPS,
     NV_ENC_RECONFIGURE_PARAMS, NV_ENC_RECONFIGURE_PARAMS_VER, NV_MAX_SEQ_HDR_LEN,
     RECONFIGURE_FORCE_IDR_BIT, RECONFIGURE_RESET_ENCODER_BIT, zeroed,
 };
+use super::params::{TUNING, apply_config, fill_initialize, preset_guid};
+use crate::annexb::parameter_sets;
+use crate::config::bitrate_bps;
 use crate::idr::IdrScheduler;
-use crate::params::{TUNING, apply_config, fill_initialize, preset_guid};
-use crate::{EncodeError, EncoderConfig};
+use crate::{EncodeError, EncodedFrame, EncoderConfig};
 
 /// Registered textures kept at once: the capture pool
 /// (`blink_capture::TEXTURE_POOL_SIZE`) plus one spare.
@@ -37,18 +37,6 @@ pub const MAX_REGISTERED_TEXTURES: usize = 2;
 /// bitrate, but at least 256 KiB, which covers a typical IDR frame. A larger
 /// frame grows it once; it never shrinks.
 const MIN_OUTPUT_CAPACITY: usize = 256 * 1024;
-
-/// One encoded access unit, borrowed from the encoder until the next call.
-#[derive(Debug, Clone, Copy)]
-pub struct EncodedFrame<'a> {
-    /// Ring metadata: video, the input timestamp as pts, `keyframe` when NVENC
-    /// produced an IDR picture, and a nominal one-frame duration (the muxer
-    /// derives real durations from the next packet's pts).
-    pub meta: PacketMeta,
-    /// The access unit in Annex B form (start codes included). IDR frames
-    /// carry SPS and PPS in-band.
-    pub data: &'a [u8],
-}
 
 struct Registration {
     /// Holds a reference so the texture cannot be freed and its address
@@ -98,7 +86,7 @@ struct Registration {
 ///
 /// Not `Send`: it holds COM interfaces and an NVENC session bound to the
 /// device whose immediate context the capture thread uses.
-pub struct Encoder {
+pub(crate) struct Encoder {
     // Field order: `Drop` releases registrations and the bitstream first; then
     // `session` drops, destroying the encoder and unloading the DLL.
     registrations: Vec<Registration>,
@@ -127,7 +115,7 @@ impl Encoder {
     /// [`EncodeError::MissingExport`], or [`EncodeError::MissingFunction`] if
     /// NVENC is unusable; [`EncodeError::Nvenc`] if the driver rejects the
     /// session or configuration (for example, a size beyond the GPU's limit).
-    pub fn new(device: &ID3D11Device, config: EncoderConfig) -> Result<Self, EncodeError> {
+    pub(crate) fn new(device: &ID3D11Device, config: EncoderConfig) -> Result<Self, EncodeError> {
         config.validate()?;
         let api = Api::load()?;
         let session = Session::open(api, device)?;
@@ -199,7 +187,7 @@ impl Encoder {
     /// [`EncodeError::UnsupportedTextureLayout`] for a texture NVENC cannot
     /// read, and [`EncodeError::Nvenc`] if a driver call fails. A pending IDR
     /// stays pending after an error.
-    pub fn encode(
+    pub(crate) fn encode(
         &mut self,
         texture: &ID3D11Texture2D,
         timestamp: Timestamp,
@@ -260,9 +248,24 @@ impl Encoder {
         })
     }
 
+    pub(crate) fn encode_with_format(
+        &mut self,
+        texture: &ID3D11Texture2D,
+        timestamp: Timestamp,
+    ) -> Result<(EncodedFrame<'_>, &VideoFormat), EncodeError> {
+        let meta = self.encode(texture, timestamp)?.meta;
+        Ok((
+            EncodedFrame {
+                meta,
+                data: &self.output,
+            },
+            &self.format,
+        ))
+    }
+
     /// Makes the next encoded frame an IDR. Call it whenever
     /// `ClipRing::push` returns `PushOutcome::DroppedAwaitingKeyframe`.
-    pub const fn request_idr(&mut self) {
+    pub(crate) const fn request_idr(&mut self) {
         self.idr.request();
     }
 
@@ -275,7 +278,7 @@ impl Encoder {
     /// stamped `now`. That texture is still intact: capture only writes it
     /// again for a newer frame.
     #[must_use]
-    pub fn idr_due(&self, now: Timestamp) -> bool {
+    pub(crate) fn idr_due(&self, now: Timestamp) -> bool {
         self.idr.due(now)
     }
 
@@ -298,7 +301,7 @@ impl Encoder {
     /// [`EncodeError::Nvenc`] or [`EncodeError::SequenceHeader`] if the driver
     /// fails; the session may then be half-reconfigured, so drop the encoder
     /// and create a new one.
-    pub fn reconfigure(&mut self, width: u32, height: u32) -> Result<bool, EncodeError> {
+    pub(crate) fn reconfigure(&mut self, width: u32, height: u32) -> Result<bool, EncodeError> {
         self.release_textures();
         if (width, height) == (self.settings.width, self.settings.height) {
             return Ok(false);
@@ -336,20 +339,20 @@ impl Encoder {
     /// `ClipRing::set_video_format` after [`new`](Self::new) and whenever
     /// [`reconfigure`](Self::reconfigure) returns `true`.
     #[must_use]
-    pub const fn video_format(&self) -> &VideoFormat {
+    pub(crate) const fn video_format(&self) -> &VideoFormat {
         &self.format
     }
 
     /// The current configuration, with the current encode size.
     #[must_use]
-    pub const fn config(&self) -> &EncoderConfig {
+    pub(crate) const fn config(&self) -> &EncoderConfig {
         &self.settings
     }
 
     /// Unregisters every cached texture so NVENC drops its references to
     /// them. [`reconfigure`](Self::reconfigure) does this itself; call this
     /// directly only if the capture pool is replaced some other way.
-    pub fn release_textures(&mut self) {
+    pub(crate) fn release_textures(&mut self) {
         for registration in self.registrations.drain(..) {
             unregister(&self.session, registration);
         }

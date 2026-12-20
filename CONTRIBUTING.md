@@ -1,9 +1,9 @@
 # Contributing to blink
 
-blink captures with DXGI desktop duplication, encodes with NVENC, and saves a
-clip by remuxing already-encoded packets without re-encoding. Windows is the
-only runtime; `cargo check`, `cargo test`, and `cargo clippy` also work on
-macOS and Linux through `cfg(windows)` gating.
+blink captures with DXGI desktop duplication, encodes with NVENC (NVIDIA) or
+AMF (AMD), and saves a clip by remuxing already-encoded packets without
+re-encoding. `cargo check`, `cargo test`, and `cargo clippy` also work on
+macOS and Linux through platform gating.
 
 - [Architecture](docs/ARCHITECTURE.md): design, crate layout, unsafe and
   performance rules. Items marked **needs hardware verification** there are
@@ -105,7 +105,7 @@ capture, encode, ring, or mux.
 ## Benchmarks
 
 Hot-path PRs need before/after [benchmarks](docs/BENCHMARKING.md) in the
-description. Hosted CI has no NVIDIA GPU; use the PR template's manual
+description. Hosted CI has no NVIDIA or AMD GPU; use the PR template's manual
 hardware checklist.
 
 ## Toolchain bumps

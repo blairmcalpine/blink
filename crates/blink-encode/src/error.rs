@@ -1,7 +1,7 @@
 //! Encoder errors.
 
 #[cfg(windows)]
-use crate::NvencStatus;
+use crate::{AmfResult, NvencStatus};
 use crate::{EncoderConfigError, ParameterSetError};
 
 /// Errors from loading the hardware encoder, configuring a session, and
@@ -49,6 +49,51 @@ pub enum EncodeError {
         status: NvencStatus,
         /// `nvEncGetLastErrorString` at the time of the failure, if any.
         detail: Option<String>,
+    },
+    /// `amfrt64.dll` could not be loaded from System32, which means no AMD
+    /// GPU driver (or one without AMF) is installed.
+    #[cfg(windows)]
+    #[error("could not load amfrt64.dll; is an AMD GPU driver installed?")]
+    NoAmdDriver(#[source] windows::core::Error),
+    /// `amfrt64.dll` lacks an export blink needs.
+    #[cfg(windows)]
+    #[error("amfrt64.dll does not export {0}")]
+    AmfMissingExport(&'static str),
+    /// The AMD driver's AMF runtime is older than blink requires.
+    #[cfg(windows)]
+    #[error(
+        "the AMD driver supports AMF {driver_major}.{driver_minor}.{driver_release}, but blink \
+         needs {required_major}.{required_minor}.{required_release}; update the GPU driver"
+    )]
+    AmfDriverTooOld {
+        /// Major version reported by the driver.
+        driver_major: u16,
+        /// Minor version reported by the driver.
+        driver_minor: u16,
+        /// Release version reported by the driver.
+        driver_release: u16,
+        /// Minimum major version blink requires.
+        required_major: u16,
+        /// Minimum minor version blink requires.
+        required_minor: u16,
+        /// Minimum release version blink requires.
+        required_release: u16,
+    },
+    /// An AMF call returned a non-OK result.
+    #[cfg(windows)]
+    #[error("{call} failed with {status}")]
+    Amf {
+        /// The AMF function that failed.
+        call: &'static str,
+        /// Its result code.
+        status: AmfResult,
+    },
+    /// Synchronous AMF polling timed out waiting for the encoder.
+    #[cfg(windows)]
+    #[error("{call} timed out waiting for the AMF encoder")]
+    AmfTimeout {
+        /// The AMF call that timed out.
+        call: &'static str,
     },
     /// A `VideoToolbox` call returned a non-zero `OSStatus`.
     #[cfg(target_os = "macos")]
@@ -128,4 +173,34 @@ pub enum EncodeError {
     #[cfg(windows)]
     #[error("NVENC reported a {0}-byte sequence header, larger than the 512-byte buffer")]
     SequenceHeaderTooLarge(u32),
+}
+
+impl EncodeError {
+    /// Whether this error indicates the hardware encoder is permanently
+    /// unavailable on this machine (missing driver, unsupported API version,
+    /// missing exports) rather than a transient failure worth retrying.
+    #[must_use]
+    pub const fn is_fatal(&self) -> bool {
+        #[cfg(windows)]
+        {
+            match self {
+                Self::NoNvidiaDriver(_)
+                | Self::DriverTooOld { .. }
+                | Self::MissingExport(_)
+                | Self::MissingFunction(_)
+                | Self::NoAmdDriver(_)
+                | Self::AmfMissingExport(_)
+                | Self::AmfDriverTooOld { .. } => true,
+                Self::Amf { status, .. } => matches!(
+                    status.code(),
+                    crate::amf::AMF_CODEC_NOT_SUPPORTED | crate::amf::AMF_ENCODER_NOT_PRESENT
+                ),
+                _ => false,
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            matches!(self, Self::NoHardwareEncoder(_))
+        }
+    }
 }

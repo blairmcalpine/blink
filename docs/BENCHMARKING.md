@@ -6,9 +6,9 @@ or per-frame allocations must include before/after results from this procedure.
 
 ## What you need
 
-- Windows on the NVIDIA GPU and driver under test.
+- Windows on the NVIDIA or AMD GPU and driver under test.
 - Recent [PresentMon](https://github.com/GameTechDev/PresentMon) CLI or CapFrameX.
-- Separate 3D and video encode utilization measurements (`nvidia-smi` or HWiNFO).
+- Separate 3D and video encode utilization measurements (`nvidia-smi` on NVIDIA, Task Manager or HWiNFO on AMD).
 - Exact hardware and software versions; use the [environment template](#environment).
 
 ## Reference workload: CS2
@@ -83,7 +83,7 @@ Repeat the native results table for this mode.
 | --- | --- |
 | CPU | |
 | GPU | |
-| NVIDIA driver version | |
+| GPU driver version | |
 | Windows version and build | |
 | Display mode and refresh rate | |
 | GPU scaling mode | |
@@ -98,7 +98,7 @@ Repeat the native results table for this mode.
   longer or repeat more before claiming a win.
 - Prioritize 1% lows and p99 frame time over small changes in average FPS.
 - Encoder use should rise while 3D stays near baseline. If 3D rises, check
-  for work that belongs on NVENC or the CPU.
+  for work that belongs on the hardware encoder (NVENC/AMF) or the CPU.
 - If per-frame CPU rises, check hot-path allocation first, then blocking and copies.
 
-Run on hardware; hosted CI has no NVIDIA GPU.
+Run on hardware; hosted CI has no NVIDIA or AMD GPU.

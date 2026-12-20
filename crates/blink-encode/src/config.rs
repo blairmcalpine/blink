@@ -2,12 +2,11 @@
 
 use blink_ring::media::Timestamp;
 
-/// NVENC preset. Lower numbers are faster and lower quality.
+/// Hardware encoder speed/quality preset. Lower numbers are faster.
 ///
-/// Only P1 to P3 are offered: `docs/ARCHITECTURE.md` limits blink to fast
-/// presets. The preset work runs on the NVENC block rather than the shader
-/// cores, but slower presets take longer per frame, and the encode thread
-/// waits for each frame.
+/// On NVENC this selects P1 to P3 (keeping encode time well inside the frame
+/// budget). On AMD AMF, P1 and P2 map to the `SPEED` preset and P3 maps to
+/// `BALANCED`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Preset {
     /// Fastest, lowest quality.

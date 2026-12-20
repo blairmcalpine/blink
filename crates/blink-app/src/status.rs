@@ -107,8 +107,8 @@ const fn mic_line(state: MicState) -> Option<&'static str> {
 /// The message for an unsupported display mode.
 pub(crate) fn unsupported_message(width: u32, height: u32) -> String {
     format!(
-        "The display is {width}x{height}, larger than the {max} pixels per side that NVENC's \
-         H.264 encoder supports. blink is paused and resumes when the resolution changes.",
+        "The display is {width}x{height}, larger than the {max} pixels per side that the \
+         hardware H.264 encoder supports. blink is paused and resumes when the resolution changes.",
         max = crate::decide::H264_MAX_DIMENSION
     )
 }

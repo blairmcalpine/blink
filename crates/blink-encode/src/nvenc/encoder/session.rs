@@ -11,9 +11,7 @@ use core::ptr::{NonNull, null_mut};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 use windows::core::Interface;
 
-use super::api::Api;
-use crate::EncodeError;
-use crate::ffi::{
+use super::super::ffi::{
     GUID, NV_ENC_CONFIG_VER, NV_ENC_CREATE_BITSTREAM_BUFFER, NV_ENC_CREATE_BITSTREAM_BUFFER_VER,
     NV_ENC_DEVICE_TYPE_DIRECTX, NV_ENC_INITIALIZE_PARAMS, NV_ENC_INPUT_IMAGE, NV_ENC_INPUT_PTR,
     NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX, NV_ENC_LOCK_BITSTREAM, NV_ENC_LOCK_BITSTREAM_VER,
@@ -24,6 +22,8 @@ use crate::ffi::{
     NV_ENC_REGISTER_RESOURCE_VER, NV_ENC_REGISTERED_PTR, NV_ENC_SEQUENCE_PARAM_PAYLOAD,
     NV_ENC_SEQUENCE_PARAM_PAYLOAD_VER, NV_MAX_SEQ_HDR_LEN, NVENCAPI_VERSION, zeroed,
 };
+use super::api::Api;
+use crate::EncodeError;
 
 /// A bitstream (output) buffer.
 pub(super) struct Bitstream(NonNull<c_void>);
@@ -342,7 +342,7 @@ impl Drop for Session {
         // owning `Encoder` has already unregistered its resources and
         // destroyed its bitstream buffers.
         let status = unsafe { (self.api.destroy_encoder)(self.handle()) };
-        if status != crate::ffi::NV_ENC_SUCCESS {
+        if status != super::super::ffi::NV_ENC_SUCCESS {
             tracing::warn!(
                 status = %crate::NvencStatus::from_raw(status),
                 "nvEncDestroyEncoder failed"

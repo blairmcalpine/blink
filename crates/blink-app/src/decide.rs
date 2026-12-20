@@ -42,7 +42,7 @@ impl RetryPolicy {
     }
 }
 
-/// The largest width or height NVENC's H.264 encoder accepts.
+/// The largest width or height allowed by the hardware H.264 encoders.
 pub(crate) const H264_MAX_DIMENSION: u32 = 4096;
 
 /// What a display mode change does to the encoder.
