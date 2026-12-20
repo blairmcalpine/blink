@@ -400,11 +400,13 @@ so no UI GPU context stays resident while gaming. egui is MIT/Apache-2.0 and
 also runs on macOS/Linux. glow is smaller than wgpu and NVIDIA/AMD drivers provide
 OpenGL; raw Win32 would be slightly lighter but Windows-only and require `unsafe`.
 
-- `blink.exe --open-settings` (installer **Launch blink** and Start menu
-  shortcut) starts the engine and opens Settings. A second `blink.exe` sees
-  the held `Local\blink-engine` mutex, signals `Local\blink-open-settings`,
-  then exits. The tray polls each tick and opens Settings if not already
-  open. Create the event before taking the mutex so the second copy can signal.
+- `blink.exe` (including installer **Launch blink** and the Start menu
+  shortcut) starts the engine and opens Settings. `blink.exe --silent`
+  (autostart entries on Windows and macOS) starts the engine without opening
+  Settings. A second `blink.exe` sees the held `Local\blink-engine` mutex,
+  signals `Local\blink-open-settings` (unless started with `--silent`), then
+  exits. The tray polls each tick and opens Settings if not already open.
+  Create the event before taking the mutex so the second copy can signal.
 - Settings expose output folder, clip length (seconds), hotkey, FPS,
   quality/bitrate, audio and mic toggles/devices/volumes, `stretch_to`, and
   save sound.

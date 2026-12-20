@@ -61,7 +61,7 @@ mod sound;
 #[cfg(any(windows, target_os = "macos"))]
 mod thread;
 
-pub use autostart::Autostart;
+pub use autostart::{Autostart, SILENT_FLAG};
 #[cfg(any(windows, target_os = "macos"))]
 pub use autostart::{read_autostart, write_autostart};
 pub use backoff::Backoff;
