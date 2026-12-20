@@ -315,7 +315,7 @@ impl Engine {
     fn capture_changed(&mut self, state: CaptureState) {
         match &state {
             CaptureState::Retrying { failures, error }
-                if escalate(*failures) && !is_permission_error(error) =>
+                if escalate(*failures) && !suppress_retry_dialog(error) =>
             {
                 warn_in_background(format!(
                     "blink is not recording: capture failed {failures} times in a row and keeps \
@@ -519,8 +519,9 @@ impl Engine {
     }
 }
 
-fn is_permission_error(error: &str) -> bool {
+fn suppress_retry_dialog(error: &str) -> bool {
     error.contains("Screen Recording permission is required")
+        || error.contains("no primary display found")
 }
 
 fn open_log_folder() {
