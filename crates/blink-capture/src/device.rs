@@ -17,8 +17,33 @@ use windows::core::Interface;
 
 use crate::error::{CaptureError, Context};
 
-/// PCI vendor id of NVIDIA, the only vendor with NVENC.
+/// PCI vendor id of NVIDIA (NVENC).
 const NVIDIA_VENDOR_ID: u32 = 0x10DE;
+/// PCI vendor id of AMD (AMF).
+const AMD_VENDOR_ID: u32 = 0x1002;
+
+/// GPU vendor driving a [`CaptureDevice`] adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GpuVendor {
+    /// NVIDIA GPU (`0x10DE`).
+    Nvidia,
+    /// AMD GPU (`0x1002`).
+    Amd,
+    /// Any other PCI vendor id.
+    Other(u32),
+}
+
+impl GpuVendor {
+    /// Classifies a PCI vendor id.
+    #[must_use]
+    pub const fn from_vendor_id(vendor_id: u32) -> Self {
+        match vendor_id {
+            NVIDIA_VENDOR_ID => Self::Nvidia,
+            AMD_VENDOR_ID => Self::Amd,
+            other => Self::Other(other),
+        }
+    }
+}
 
 /// The adapter a [`CaptureDevice`] was created on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +55,12 @@ pub struct AdapterInfo {
 }
 
 impl AdapterInfo {
+    /// The GPU vendor for this adapter.
+    #[must_use]
+    pub const fn vendor(&self) -> GpuVendor {
+        GpuVendor::from_vendor_id(self.vendor_id)
+    }
+
     /// Whether the adapter is an NVIDIA GPU. When it is not (an integrated
     /// GPU driving the primary display on a hybrid laptop, say), NVENC is
     /// unavailable on this device.
@@ -123,10 +154,11 @@ pub fn create_device() -> Result<CaptureDevice, CaptureError> {
         vendor_id = format_args!("{:#06x}", adapter_info.vendor_id),
         "created D3D11 capture device"
     );
-    if !adapter_info.is_nvidia() {
+    if matches!(adapter_info.vendor(), GpuVendor::Other(_)) {
         tracing::warn!(
             adapter = %adapter_info.description,
-            "primary display is not driven by an NVIDIA GPU; NVENC is unavailable on it"
+            vendor_id = format_args!("{:#06x}", adapter_info.vendor_id),
+            "primary display is not driven by a supported GPU (NVIDIA or AMD)"
         );
     }
     Ok(CaptureDevice {

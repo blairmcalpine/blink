@@ -1,8 +1,7 @@
 //! Filling the NVENC configuration structs. Pure functions over the FFI
 //! layouts, so they build and are tested on every host.
 
-use crate::config::{EncoderConfig, EncoderConfigError, Preset, bitrate_bps};
-use crate::ffi::{
+use super::ffi::{
     GUID, H264_DISABLE_SPSPPS_BIT, H264_ENABLE_INTRA_REFRESH_BIT, H264_ENABLE_LTR_BIT,
     H264_ENABLE_VFR_BIT, H264_HIERARCHICAL_B_FRAMES_BIT, H264_HIERARCHICAL_P_FRAMES_BIT,
     H264_OUTPUT_AUD_BIT, H264_REPEAT_SPSPPS_BIT, NV_ENC_BFRAME_REF_MODE_DISABLED,
@@ -16,6 +15,7 @@ use crate::ffi::{
     RC_ENABLE_AQ_BIT, RC_ENABLE_EXT_LOOKAHEAD_BIT, RC_ENABLE_LOOKAHEAD_BIT,
     RC_ENABLE_TEMPORAL_AQ_BIT,
 };
+use crate::config::{EncoderConfig, EncoderConfigError, Preset, bitrate_bps};
 
 /// The NVENC tuning blink always uses.
 pub(crate) const TUNING: u32 = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
@@ -120,8 +120,8 @@ pub(crate) fn fill_initialize(
 
 #[cfg(test)]
 mod tests {
+    use super::super::ffi::zeroed;
     use super::*;
-    use crate::ffi::zeroed;
 
     fn settings() -> EncoderConfig {
         EncoderConfig {

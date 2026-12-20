@@ -190,7 +190,26 @@ Use `LoadLibrary` for `nvEncodeAPI64.dll` from the installed driver; redistribut
 no NVIDIA code or binaries. Use only permissively licensed headers; never vendor
 SDK samples. **To confirm before implementation** (license): whether
 `nv-codec-headers`-style headers can be used under their own license rather than
-the SDK EULA. See the [binding header notice](../crates/blink-encode/src/ffi/README.md#license).
+the SDK EULA. See the [binding header notice](../crates/blink-encode/src/nvenc/ffi/README.md#license).
+
+### AMD AMF loading
+
+On AMD GPUs (`0x1002`), `blink-encode/src/amf` loads `amfrt64.dll` from System32
+via `LoadLibraryExW` (`LOAD_LIBRARY_SEARCH_SYSTEM32`), initializes an
+`AMFContext` on the capture `ID3D11Device`, and drives `AMFVideoEncoderVCE_AVC`
+with zero-copy `CreateSurfaceFromDX11Native` surfaces (NV12 preferred, BGRA
+fallback). Bindings are hand-written from the MIT-licensed AMF `v1.5.3` C
+headers; see [`amf/ffi/README.md`](../crates/blink-encode/src/amf/ffi/README.md).
+
+**Needs hardware verification**:
+
+- Dynamic `ReInit` vs component recreate on resolution changes (stretched 4:3
+  CS2 and alt-tab).
+- BT.709 studio-range color signaling on both NV12 and BGRA fallback paths.
+- `AMF_VIDEO_ENCODER_EXTRADATA` availability immediately after `Init()` vs
+  first-IDR SPS/PPS fallback.
+- Synchronous `SubmitInput` + `QueryOutput` latency and FPS deltas at 1440p/4K.
+- `AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE` IDR adherence with `IDRPeriod = 0`.
 
 ### Why this capture path
 
@@ -419,7 +438,7 @@ macOS); reserved keys such as Win+L and Win+D never reach egui.
 
 ## Decisions settled during implementation
 
-- `crates/blink-encode/src/ffi` declares only the NVENC API in use. No
+- `crates/blink-encode/src/nvenc/ffi` declares only the NVENC API in use. No
   build-time generation or libclang; see the header version in
-  [`ffi/README.md`](../crates/blink-encode/src/ffi/README.md).
+  [`ffi/README.md`](../crates/blink-encode/src/nvenc/ffi/README.md).
 - `blink-mux` writes MP4 directly to control `pasp` and variable frame durations.

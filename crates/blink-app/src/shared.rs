@@ -101,7 +101,6 @@ impl<F: StreamFormat> Producer<F> {
     /// Sets `format` on the ring and pushes `payload` under the same lock, so
     /// the first IDR after a format change is never discarded by clearing the
     /// ring after the push.
-    #[cfg(target_os = "macos")]
     pub(crate) fn set_format_and_push(
         &mut self,
         ring: &SharedRing,

@@ -1,5 +1,5 @@
-//! The capture-plus-encode thread: Desktop Duplication frames go straight to
-//! NVENC on the same D3D11 device, and the packets into the ring.
+//! The capture-plus-encode thread: captured frames go straight to the hardware
+//! H.264 encoder on the same device, and the packets into the ring.
 //!
 //! Steady state per frame: one `next_frame`, one `encode`, one short ring
 //! lock for the push. Nothing allocates and nothing waits on I/O or on a save.
@@ -11,8 +11,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+#[cfg(windows)]
+use blink_capture::GpuVendor;
 use blink_capture::{CaptureDevice, CaptureError, CaptureEvent, CapturedFrame, DesktopDuplicator};
 use blink_config::Config;
+#[cfg(windows)]
+use blink_encode::EncoderBackend;
 use blink_encode::{EncodeError, Encoder};
 use blink_ring::PushOutcome;
 use blink_ring::media::{Timestamp, VideoFormat};
@@ -34,7 +38,7 @@ const STATS_PERIOD: Duration = Duration::from_secs(60);
 
 const _: () = assert!(
     blink_capture::TEXTURE_POOL_SIZE <= blink_encode::MAX_REGISTERED_TEXTURES,
-    "every pooled capture texture must stay registered with NVENC"
+    "every pooled capture texture must stay registered with the encoder"
 );
 
 /// First and longest delay before rebuilding the device after a failure.
@@ -80,23 +84,13 @@ impl From<SysError> for Failure {
 
 impl From<EncodeError> for Failure {
     fn from(error: EncodeError) -> Self {
-        #[cfg(windows)]
-        match error {
-            EncodeError::NoNvidiaDriver(_)
-            | EncodeError::DriverTooOld { .. }
-            | EncodeError::MissingExport(_)
-            | EncodeError::MissingFunction(_) => {
-                Self::Fatal(format!("NVENC is unavailable: {}", ErrorChain(&error)))
-            }
-            error => Self::Retry(error.into()),
-        }
-        #[cfg(target_os = "macos")]
-        match error {
-            EncodeError::NoHardwareEncoder(_) => Self::Fatal(format!(
-                "VideoToolbox is unavailable: {}",
+        if error.is_fatal() {
+            Self::Fatal(format!(
+                "hardware encoder is unavailable: {}",
                 ErrorChain(&error)
-            )),
-            error => Self::Retry(error.into()),
+            ))
+        } else {
+            Self::Retry(error.into())
         }
     }
 }
@@ -208,13 +202,17 @@ fn session(
 ) -> Result<(), Failure> {
     let device: CaptureDevice = blink_capture::create_device()?;
     #[cfg(windows)]
-    if !device.adapter.is_nvidia() {
-        return Err(Failure::Fatal(format!(
-            "The primary display is driven by {}; NVENC unavailable. blink needs the primary \
-             display to be connected to an NVIDIA GPU.",
-            device.adapter.description
-        )));
-    }
+    let backend = match device.adapter.vendor() {
+        GpuVendor::Nvidia => EncoderBackend::Nvenc,
+        GpuVendor::Amd => EncoderBackend::Amf,
+        GpuVendor::Other(_) => {
+            return Err(Failure::Fatal(format!(
+                "The primary display is driven by {}; no supported hardware encoder is available. \
+                 blink needs the primary display to be connected to an NVIDIA or AMD GPU.",
+                device.adapter.description
+            )));
+        }
+    };
     #[cfg(windows)]
     let mut duplicator = DesktopDuplicator::new(&device.device, device.primary_output, fps)?;
     #[cfg(target_os = "macos")]
@@ -222,12 +220,13 @@ fn session(
     let mut state = State {
         config,
         ring,
+        #[cfg(windows)]
+        backend,
         encoder: None,
         video: None,
         paused: false,
         last_frame: None,
         last_pts: None,
-        #[cfg(target_os = "macos")]
         video_format_synced: false,
     };
     while !stop.is_stopped() {
@@ -264,6 +263,9 @@ fn session(
 struct State<'a> {
     config: &'a Config,
     ring: &'a SharedRing,
+    /// Selected hardware encoder backend on Windows.
+    #[cfg(windows)]
+    backend: EncoderBackend,
     /// Created on the first supported mode change.
     encoder: Option<Encoder>,
     /// Pushes video with the encoder's current format, re-setting it on a
@@ -277,9 +279,9 @@ struct State<'a> {
     last_frame: Option<CapturedFrame>,
     /// Timestamp of the last encoded frame; encode timestamps must increase.
     last_pts: Option<Timestamp>,
-    /// On macOS, `VideoToolbox` populates SPS/PPS on the first IDR rather than
-    /// at session creation, so the ring format is synced once they arrive.
-    #[cfg(target_os = "macos")]
+    /// Whether SPS/PPS have been synced to the ring for the current encoder
+    /// mode. On macOS (`VideoToolbox`) and AMD AMF when `ExtraData` is empty,
+    /// parameter sets arrive on the first IDR rather than at session creation.
     video_format_synced: bool,
 }
 
@@ -334,12 +336,13 @@ impl State<'_> {
                 None => false,
             },
             ModeAction::Recreate { max } => {
-                // Free the old NVENC session first: GeForce cards cap the
+                // Free the old encoder session first: consumer GPUs cap the
                 // number of concurrent sessions.
                 self.encoder = None;
                 #[cfg(windows)]
                 let encoder = Encoder::new(
                     &device.device,
+                    self.backend,
                     encoder_config(self.config, width, height, max),
                 )?;
                 #[cfg(target_os = "macos")]
@@ -355,21 +358,14 @@ impl State<'_> {
         run.largest = (run.largest.0.max(width), run.largest.1.max(height));
         if changed && let Some(encoder) = &self.encoder {
             let format = encoder.video_format().clone();
-            #[cfg(target_os = "macos")]
-            {
-                let has_ps = !format.sps.is_empty() && !format.pps.is_empty();
-                self.video_format_synced = has_ps;
-                let producer = self
-                    .video
-                    .get_or_insert_with(|| Producer::new(format.clone()));
-                if has_ps {
-                    producer.set_format(self.ring, format);
-                }
+            let has_ps = !format.sps.is_empty() && !format.pps.is_empty();
+            self.video_format_synced = has_ps;
+            let producer = self
+                .video
+                .get_or_insert_with(|| Producer::new(format.clone()));
+            if has_ps {
+                producer.set_format(self.ring, format);
             }
-            #[cfg(windows)]
-            self.video
-                .get_or_insert_with(|| Producer::new(format.clone()))
-                .set_format(self.ring, format);
         }
         Ok(())
     }
@@ -408,7 +404,6 @@ impl State<'_> {
         let (Some(encoder), Some(video)) = (&mut self.encoder, &mut self.video) else {
             return Ok(false);
         };
-        #[cfg(target_os = "macos")]
         let outcome = if self.video_format_synced {
             let packet = encoder.encode(frame.texture(), pts)?;
             self.last_pts = Some(pts);
@@ -422,12 +417,6 @@ impl State<'_> {
             } else {
                 video.push(self.ring, packet.meta, packet.data)
             }
-        };
-        #[cfg(windows)]
-        let outcome = {
-            let packet = encoder.encode(frame.texture(), pts)?;
-            self.last_pts = Some(pts);
-            video.push(self.ring, packet.meta, packet.data)
         };
         match outcome {
             Ok(PushOutcome::Stored) => {}

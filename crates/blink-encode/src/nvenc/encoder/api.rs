@@ -8,8 +8,7 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::core::{PCSTR, s, w};
 
-use crate::EncodeError;
-use crate::ffi::{
+use super::super::ffi::{
     NV_ENCODE_API_FUNCTION_LIST, NV_ENCODE_API_FUNCTION_LIST_VER, NVENCAPI_MAJOR_VERSION,
     NVENCAPI_MINOR_VERSION, NVENCSTATUS, PNVENCCREATEBITSTREAMBUFFER, PNVENCDESTROYBITSTREAMBUFFER,
     PNVENCDESTROYENCODER, PNVENCENCODEPICTURE, PNVENCGETENCODEPRESETCONFIGEX, PNVENCGETLASTERROR,
@@ -18,7 +17,8 @@ use crate::ffi::{
     PNVENCRECONFIGUREENCODER, PNVENCREGISTERRESOURCE, PNVENCUNLOCKBITSTREAM,
     PNVENCUNMAPINPUTRESOURCE, PNVENCUNREGISTERRESOURCE, zeroed,
 };
-use crate::status::{ApiVersion, NvencStatus};
+use super::super::status::{ApiVersion, NvencStatus};
+use crate::EncodeError;
 
 /// The API version of the transcribed header; older drivers reject its
 /// struct versions.
@@ -183,7 +183,7 @@ impl Api {
         call: &'static str,
         status: NVENCSTATUS,
     ) -> Result<(), EncodeError> {
-        if status == crate::ffi::NV_ENC_SUCCESS {
+        if status == super::super::ffi::NV_ENC_SUCCESS {
             return Ok(());
         }
         check_status(call, status, self.last_error(encoder))
