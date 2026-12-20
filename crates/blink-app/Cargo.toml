@@ -23,6 +23,8 @@ blink-ui = { path = "../blink-ui" }
 # them directly keeps the key mapping portable and unit tested on every host.
 keyboard-types = { version = "0.8", default-features = false }
 parking_lot = "0.12"
+serde.workspace = true
+sha2 = "0.10"
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -43,9 +45,11 @@ blink-capture = { path = "../blink-capture" }
 blink-mux = { path = "../blink-mux" }
 global-hotkey = "0.11"
 rfd.workspace = true
+tempfile.workspace = true
 time = { version = "0.3", default-features = false, features = ["local-offset", "std"] }
 tracing-appender = "0.2"
 tray-icon = { version = "0.28", default-features = false }
+ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
 
 [lints]
 workspace = true

@@ -4,6 +4,7 @@
 use blink_sys::ErrorChain;
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use blink_config::{
     AUDIO_BITRATES_KBPS, AUDIO_VOLUME_RANGE, CLIP_SECONDS_RANGE, Config,
@@ -17,6 +18,7 @@ use crate::autostart::{AutostartSetting, Toggle};
 use crate::draft::{Draft, Errors, SaveDecision, decide, fps_choices};
 use crate::keys::{Recorder, Step};
 use crate::theme;
+use crate::updater::{AppUpdater, UpdateSlot, UpdateState};
 
 /// Whether this platform has a native folder picker for Browse.
 const CAN_BROWSE: bool = cfg!(any(windows, target_os = "macos"));
@@ -59,6 +61,8 @@ pub(crate) struct SettingsApp<'a> {
     autostart: Option<Toggle<'a>>,
     /// Active audio endpoints listed once when the window opened.
     audio_devices: AudioDevices,
+    /// Optional one-shot update checker/installer invoked on window open.
+    updater: Option<UpdateSlot>,
 }
 
 impl<'a> SettingsApp<'a> {
@@ -73,6 +77,7 @@ impl<'a> SettingsApp<'a> {
             outcome,
             autostart: None,
             audio_devices: AudioDevices::default(),
+            updater: None,
         }
     }
 
@@ -88,9 +93,23 @@ impl<'a> SettingsApp<'a> {
         self
     }
 
+    /// Supplies the updater checked once when the window opens.
+    pub(crate) fn with_updater(mut self, updater: Arc<dyn AppUpdater>) -> Self {
+        self.updater = Some(UpdateSlot::new(updater));
+        self
+    }
+
     /// Draws one frame.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui) -> Option<Request> {
         self.record_keys(ui.ctx());
+        if let Some(updater) = &mut self.updater {
+            updater.start_check_once(ui.ctx());
+            updater.poll();
+            if matches!(updater.state(), UpdateState::Installed) {
+                self.outcome.set(Outcome::UpdateStarted);
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
         let errors = Errors::of(&self.draft.to_config());
 
         let bar = egui::Frame::new()
@@ -119,6 +138,11 @@ impl<'a> SettingsApp<'a> {
                 if ui.add(egui::Button::new("Cancel").min_size(size)).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+                // Keep the update control in the already-allocated left side
+                // of the bottom bar so appearing never shifts layout or height.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    self.update_control(ui);
+                });
             });
         });
 
@@ -133,6 +157,45 @@ impl<'a> SettingsApp<'a> {
             form.inner.response.rect.bottom() + margin + actions.response.rect.height(),
         );
         form.inner.inner.then_some(Request::Browse)
+    }
+
+    /// Renders the inline update button/status inside the fixed-height bottom
+    /// bar so discovering an update never causes layout shift or resize.
+    fn update_control(&mut self, ui: &mut egui::Ui) {
+        let Some(updater) = &mut self.updater else {
+            return;
+        };
+        let mut start_install = false;
+        match updater.state() {
+            UpdateState::Idle | UpdateState::Installed => {}
+            UpdateState::Available { version } => {
+                ui.label(
+                    egui::RichText::new(format!("v{version} available"))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                );
+                if ui.small_button("Update").clicked() {
+                    start_install = true;
+                }
+            }
+            UpdateState::Installing { version } => {
+                ui.label(
+                    egui::RichText::new(format!("Updating to v{version}…"))
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                );
+            }
+            UpdateState::Error { message, .. } => {
+                ui.colored_label(ui.visuals().error_fg_color, "Update failed")
+                    .on_hover_text(message);
+                if ui.small_button("Retry").clicked() {
+                    start_install = true;
+                }
+            }
+        }
+        if start_install {
+            updater.start_install(ui.ctx());
+        }
     }
 
     /// Lays out the form sections. Returns whether Browse was clicked.

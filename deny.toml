@@ -37,6 +37,9 @@ exceptions = [
     # not with binaries. Scoped to these crates, not allowed globally.
     { crate = "clipboard-win", allow = ["BSL-1.0"] },
     { crate = "error-code", allow = ["BSL-1.0"] },
+    # Mozilla's root CA bundle, pulled in by ureq's native-tls feature
+    # (blink-app only). CDLA-Permissive-2.0 is a permissive data license.
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [licenses.private]

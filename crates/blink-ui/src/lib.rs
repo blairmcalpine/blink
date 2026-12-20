@@ -49,15 +49,22 @@ mod keys;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod theme;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
+)]
+mod updater;
 
 use std::cell::Cell;
 use std::path::Path;
+use std::sync::Arc;
 
 pub use audio::{AudioDevice, AudioDevices};
 pub use autostart::AutostartSetting;
 use blink_config::{Config, ConfigError};
 use eframe::egui;
 use thiserror::Error;
+pub use updater::AppUpdater;
 
 /// How the settings window closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +75,9 @@ pub enum Outcome {
     /// closed the window, or saved without changing the config (a changed
     /// [`AutostartSetting`] alone does not write the file).
     Cancelled,
+    /// A seamless update was downloaded and launched; the engine should exit
+    /// so the helper can replace the app and restart it.
+    UpdateStarted,
 }
 
 /// Errors that keep the settings window from running.
@@ -106,6 +116,7 @@ pub fn run(
     config_path: &Path,
     autostart: Option<&dyn AutostartSetting>,
     audio_devices: AudioDevices,
+    updater: Option<Arc<dyn AppUpdater>>,
 ) -> Result<Outcome, UiError> {
     let config = match Config::load_unvalidated(config_path) {
         Ok(config) => config,
@@ -130,6 +141,9 @@ pub fn run(
         .with_audio_devices(audio_devices);
     if let Some(setting) = autostart {
         app = app.with_autostart(setting);
+    }
+    if let Some(updater) = updater {
+        app = app.with_updater(updater);
     }
     let create: eframe::AppCreator<'_> = Box::new(|cc| {
         configure(&cc.egui_ctx);

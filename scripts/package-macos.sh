@@ -15,6 +15,7 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$(cargo metadata --format-version 1 --no-deps | 
 OUT_DIR="${1:-$ROOT/dist}"
 APP="$OUT_DIR/blink.app"
 DMG="$OUT_DIR/blink-universal.dmg"
+ZIP="$OUT_DIR/blink-universal.zip"
 STAGE="$(mktemp -d)"
 ENTITLEMENTS="$(mktemp)"
 trap 'rm -rf "$STAGE" "$ENTITLEMENTS"' EXIT
@@ -31,7 +32,7 @@ echo "Building blink v$VERSION for aarch64-apple-darwin and x86_64-apple-darwin.
 cargo build --release --locked --target aarch64-apple-darwin -p blink-app
 cargo build --release --locked --target x86_64-apple-darwin -p blink-app
 
-rm -rf "$APP" "$DMG"
+rm -rf "$APP" "$DMG" "$ZIP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 lipo -create \
@@ -113,6 +114,13 @@ else
     codesign --force --deep --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$IDENTITY" "$APP"
   fi
 fi
+
+if !command -v ditto >/dev/null 2>&1; then
+  echo "ditto is required to build $ZIP" >&2
+  exit 1
+fi
+ditto -c -k --keepParent "$APP" "$ZIP"
+echo "Created $ZIP"
 
 if command -v hdiutil >/dev/null 2>&1; then
   cp -R "$APP" "$STAGE/blink.app"
