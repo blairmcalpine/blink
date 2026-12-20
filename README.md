@@ -23,27 +23,25 @@ browser engine—[see how it compares](#performance).
 ### Windows
 1. Download `blink-<version>-x86_64.msi` from the
    [latest release](https://github.com/blairmcalpine/blink/releases/latest).
-2. Run it. No administrator rights are needed.
+   Because blink isn't code-signed yet, your browser may say the download isn't
+   commonly downloaded; keep the file.
+2. Run it (no administrator rights are needed). If Windows shows **Windows
+   protected your PC** with an **Unknown publisher** (because blink isn't
+   code-signed yet), choose **More info**, then **Run anyway**.
+   [More about signing](docs/CODE_SIGNING.md).
 
 ### macOS
-1. Download `blink-universal.dmg` (or build locally with `./scripts/package-macos.sh`).
+1. Download `blink-universal.dmg` from the
+   [latest release](https://github.com/blairmcalpine/blink/releases/latest).
 2. Drag `blink.app` to **Applications** and open it.
-3. Grant **Screen Recording** permission when macOS prompts, then reopen if asked.
-   On MacBooks where `F8` is mapped to Play/Pause, use **`Fn+F8`** or change the hotkey in **Settings**.
-
-> [!NOTE]
-> blink isn't code-signed yet, so both operating systems warn about it on
-> first launch:
->
-> - **Windows:** Your browser may say the download isn't commonly downloaded;
->   keep the file. When you run it, Windows shows **Windows protected your PC**
->   with an **Unknown publisher**; choose **More info**, then **Run anyway**.
->   [More about signing](docs/CODE_SIGNING.md).
-> - **macOS:** macOS says it could not verify **blink** is free of malware.
->   Click **Done**, open **System Settings > Privacy & Security**, and click
->   **Open Anyway** next to **blink** (or run
->   `xattr -dr com.apple.quarantine /Applications/blink.app`). After updating an
->   unsigned build, you may need to toggle **Screen Recording** off and back on.
+3. Because blink isn't code-signed yet, macOS says it could not verify
+   **blink** is free of malware. Click **Done**, open **System Settings >
+   Privacy & Security**, and click **Open Anyway** next to **blink** (or run
+   `xattr -dr com.apple.quarantine /Applications/blink.app`).
+4. Grant **Screen Recording** permission when macOS prompts, then reopen if
+   asked. After updating an unsigned build, you may need to toggle **Screen
+   Recording** off and back on. On MacBooks where `F8` is mapped to Play/Pause,
+   use **`Fn+F8`** or change the hotkey in **Settings**.
 
 ## Use
 
