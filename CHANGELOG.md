@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0](https://github.com/blairmcalpine/blink/compare/v0.0.6...v1.0.0) - 2026-12-20
+
+### Added
+
+- *(encode)* add AMD AMF H.264 encoder alongside NVENC ([#40](https://github.com/blairmcalpine/blink/pull/40))
+- add macOS support (ScreenCaptureKit, VideoToolbox, AudioToolbox) ([#38](https://github.com/blairmcalpine/blink/pull/38))
+
 ## [0.0.6](https://github.com/blairmcalpine/blink/compare/v0.0.5...v0.0.6) - 2026-12-19
 
 ### Added
