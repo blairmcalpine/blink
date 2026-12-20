@@ -174,9 +174,15 @@ jobs:
       - name: Write the checksums
         working-directory: dist
         run: |
-          for asset in *.msi *.dmg; do
-            [ -e "$asset" ] || continue
-            sha256sum "$asset" > "$asset.sha256"
+          for ext in msi dmg zip; do
+            matches=(*."$ext")
+            if [ ! -e "${matches[0]}" ]; then
+              echo "::error::Missing required .${ext} release asset."
+              exit 1
+            fi
+            for asset in "${matches[@]}"; do
+              sha256sum "$asset" > "$asset.sha256"
+            done
           done
 
       - name: Attach release assets

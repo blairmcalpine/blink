@@ -75,7 +75,7 @@ fn main() -> ExitCode {
         ],
         error: None,
     };
-    match blink_ui::run(&path, Some(&autostart), audio_devices) {
+    match blink_ui::run(&path, Some(&autostart), audio_devices, None) {
         Ok(outcome) => {
             tracing::info!(?outcome, path = %path.display(), "done");
             ExitCode::SUCCESS

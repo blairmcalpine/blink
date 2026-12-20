@@ -98,6 +98,12 @@ mod shared;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod status;
+#[cfg(any(windows, target_os = "macos", test))]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
+)]
+mod update;
 
 use std::ffi::OsStr;
 use std::process::ExitCode;
@@ -106,6 +112,15 @@ use blink_sys::{ErrorChain, SILENT_FLAG};
 
 /// The argument that runs the settings window instead of the recorder.
 const SETTINGS_FLAG: &str = "--settings";
+
+/// Exit code returned by `--settings` when a seamless update has been staged
+/// and the engine should exit so the helper can swap and relaunch blink.
+#[cfg(any(windows, target_os = "macos"))]
+const UPDATE_EXIT_CODE: u8 = 75;
+
+/// Environment variable passing the running engine's PID to `--settings`.
+#[cfg(any(windows, target_os = "macos"))]
+const ENGINE_PID_ENV: &str = "BLINK_ENGINE_PID";
 
 #[cfg(target_os = "macos")]
 static MAIN_THREAD_ID: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
@@ -154,13 +169,25 @@ fn run_settings() -> ExitCode {
     #[cfg(not(any(windows, target_os = "macos")))]
     let autostart = None;
     let audio_devices = query_audio_devices();
-    match blink_ui::run(&path, autostart, audio_devices) {
+    #[cfg(any(windows, target_os = "macos"))]
+    let updater: Option<std::sync::Arc<dyn blink_ui::AppUpdater>> =
+        Some(std::sync::Arc::new(engine::SettingsUpdater::default()));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let updater = None;
+    match blink_ui::run(&path, autostart, audio_devices, updater) {
         Ok(blink_ui::Outcome::Saved) => {
             tracing::info!(path = %path.display(), "settings saved");
             ExitCode::SUCCESS
         }
         Ok(blink_ui::Outcome::Cancelled) => {
             tracing::info!("settings closed without saving");
+            ExitCode::SUCCESS
+        }
+        Ok(blink_ui::Outcome::UpdateStarted) => {
+            tracing::info!("settings closed to install update");
+            #[cfg(any(windows, target_os = "macos"))]
+            return ExitCode::from(UPDATE_EXIT_CODE);
+            #[cfg(not(any(windows, target_os = "macos")))]
             ExitCode::SUCCESS
         }
         Err(error) => {

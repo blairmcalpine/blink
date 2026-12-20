@@ -25,6 +25,7 @@ mod save;
 mod signal;
 mod sound;
 mod tray;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus};
@@ -43,6 +44,7 @@ use self::audio::AudioSupervisor;
 use self::save::{SaveRequest, Saver, local_time};
 use self::signal::StopSignal;
 use self::tray::{MenuAction, SaveHotkey, Tray};
+pub(crate) use self::update::SettingsUpdater;
 use crate::mapping::{RingSize, audio_config};
 use crate::reload::ReloadPlan;
 use crate::shared::SharedRing;
@@ -291,7 +293,12 @@ impl Engine {
                         self.last_save = Some(result);
                         self.update_tooltip();
                     }
-                    EngineEvent::SettingsClosed(status) => self.settings_closed(status),
+                    EngineEvent::SettingsClosed(status) => {
+                        if self.settings_closed(status) {
+                            tracing::info!("quitting to complete seamless update");
+                            return ExitCode::SUCCESS;
+                        }
+                    }
                 }
             }
             self.audio.poll(&self.ring);
@@ -414,6 +421,7 @@ impl Engine {
             .and_then(|exe| {
                 Command::new(exe)
                     .arg(crate::SETTINGS_FLAG)
+                    .env(crate::ENGINE_PID_ENV, std::process::id().to_string())
                     .spawn()
                     .context("cannot start the settings window")
             });
@@ -442,20 +450,29 @@ impl Engine {
     }
 
     /// Reloads the config whatever the window's outcome: an unchanged save
-    /// does not write the file, and hand edits are picked up too.
-    fn settings_closed(&mut self, status: std::io::Result<ExitStatus>) {
+    /// does not write the file, and hand edits are picked up too. Returns
+    /// `true` when the settings window closed to install a seamless update.
+    fn settings_closed(&mut self, status: std::io::Result<ExitStatus>) -> bool {
         self.settings_open = false;
+        let updating = matches!(
+            &status,
+            Ok(status) if status.code() == Some(i32::from(crate::UPDATE_EXIT_CODE))
+        );
         match status {
-            Ok(status) if status.success() => {}
+            Ok(status) if status.success() || updating => {}
             Ok(status) => tracing::warn!(%status, "settings window exited with an error"),
             Err(error) => {
                 tracing::warn!(error = %ErrorChain(&error), "lost track of the settings window");
             }
         }
+        if updating {
+            return true;
+        }
         if let Some(config) = load_config(&self.config_path) {
             self.apply(config);
         }
         self.bind_hotkey();
+        false
     }
 
     fn apply(&mut self, new: Config) {
