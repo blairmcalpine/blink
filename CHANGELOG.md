@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0](https://github.com/blairmcalpine/blink/compare/v1.0.1...v1.1.0) - 2026-12-20
+
+### Added
+
+- add settings-triggered seamless auto-update via GitHub Releases ([#45](https://github.com/blairmcalpine/blink/pull/45))
+- open settings by default on launch, keep autostart silent ([#43](https://github.com/blairmcalpine/blink/pull/43))
+
 ## [1.0.0](https://github.com/blairmcalpine/blink/compare/v0.0.6...v1.0.0) - 2026-12-20
 
 ### Added
