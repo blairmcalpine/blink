@@ -10,7 +10,7 @@ document in the same change.
 ```mermaid
 flowchart LR
   Hotkey[blink-app hotkey] --> Ring
-  DXGI["blink-capture DXGI Desktop Duplication (D3D11 texture)"] --> NVENC["blink-encode NVENC H.264"]
+  DXGI["blink-capture DXGI Desktop Duplication (D3D11 texture)"] --> NVENC["blink-encode NVENC / AMF H.264"]
   NVENC --> Ring["blink-ring encoded packet ring buffer (last N seconds, GOP-aligned)"]
   WASAPI["blink-audio WASAPI loopback"] --> Mix["mix on the QPC grid"]
   Mic["blink-audio WASAPI microphone"] --> Mix
@@ -21,7 +21,7 @@ flowchart LR
   Config -->|reload off hot path| Hotkey
 ```
 
-Frames stay on the GPU (D3D11 → NV12 → NVENC). The ring holds only H.264 and
+Frames stay on the GPU (D3D11 → NV12 → NVENC/AMF). The ring holds only H.264 and
 AAC packets, so minutes cost megabytes, not gigabytes. Saving cuts at an IDR and
 remuxes to MP4 without touching capture or encode.
 
@@ -36,7 +36,7 @@ remuxes to MP4 without touching capture or encode.
 | `crates/blink-ui` | egui/eframe settings window for the `--settings` process. | `#![forbid(unsafe_code)]` |
 | `crates/blink-capture` | DXGI Desktop Duplication and D3D11 device management. | `unsafe` allowed; every block needs `// SAFETY:` |
 | `crates/blink-audio` | WASAPI loopback and microphone capture, their mix, and AAC encode through a Media Foundation MFT. | `unsafe` allowed; every block needs `// SAFETY:` |
-| `crates/blink-encode` | NVENC session management, resource registration, encode calls. | `unsafe` allowed; every block needs `// SAFETY:` |
+| `crates/blink-encode` | Hardware H.264 encode backends (NVENC, AMD AMF, macOS VideoToolbox). | `unsafe` allowed; every block needs `// SAFETY:` |
 | `crates/blink-sys` | QPC, thread priority/background mode, single-instance mutex and settings event, tray message pump, async in-memory WAV playback, start at sign-in; portable `Backoff`, `ErrorChain`, and replacing/no-replace renames. | `unsafe` allowed; every block needs `// SAFETY:` |
 
 Only the four FFI crates may use `unsafe`. Denied lints:
@@ -171,7 +171,7 @@ when system audio is off, including on upgrade from a config with audio off.
 
 ### GOP structure
 
-NVENC uses an infinite GOP. Force an IDR after one second of PTS (not frames),
+Both NVENC and AMF use an infinite/disabled GOP. Force an IDR after one second of PTS (not frames),
 on the first frame after resize, or on `PushOutcome::DroppedAwaitingKeyframe`.
 Repeat SPS/PPS on each IDR. On a static screen, the capture loop re-encodes its
 last texture when the encoder says an IDR is due.
@@ -397,7 +397,7 @@ The engine links but never initializes eframe/egui. An idle Win32 message loop
 drives `tray-icon`; Settings spawns `blink.exe --settings`. The child shows a
 fixed-size egui OpenGL (glow) window, repaints only on input, and exits on close
 so no UI GPU context stays resident while gaming. egui is MIT/Apache-2.0 and
-also runs on macOS/Linux. glow is smaller than wgpu and NVIDIA drivers provide
+also runs on macOS/Linux. glow is smaller than wgpu and NVIDIA/AMD drivers provide
 OpenGL; raw Win32 would be slightly lighter but Windows-only and require `unsafe`.
 
 - `blink.exe --open-settings` (installer **Launch blink** and Start menu

@@ -22,9 +22,9 @@
 ## Manual smoke test
 
 For capture, encode, audio, or mux changes, run affected checks on hardware;
-hosted CI has no NVIDIA GPU.
+hosted CI has no NVIDIA or AMD GPU.
 
-- [ ] Windows 10 or 11 with NVIDIA: blink starts and reports the encoder available.
+- [ ] Windows 10 or 11 with NVIDIA or AMD: blink starts and reports the encoder available.
 - [ ] Hotkey saves to the configured folder; the full clip plays in sync.
 - [ ] A long clip has no dropped or duplicated audio or drift.
 - [ ] Fullscreen CS2 at stretched 4:3: alt-tab out and back twice, save, and verify playback and stretch (with `stretch_to`).
@@ -37,5 +37,5 @@ hosted CI has no NVIDIA GPU.
 | --- | --- |
 | Windows version and build | |
 | GPU model | |
-| NVIDIA driver version | |
+| GPU driver version | |
 | blink commit | |

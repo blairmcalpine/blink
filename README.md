@@ -15,7 +15,7 @@ browser engine—[see how it compares](#performance).
 
 ## Requirements
 
-- **Windows:** Windows 10 or 11 (64-bit) with an NVIDIA graphics card (driver 531.61 or newer)
+- **Windows:** Windows 10 or 11 (64-bit) with an NVIDIA GPU (driver 531.61 or newer) or an AMD GPU (driver with AMF 1.4.24 or newer)
 - **macOS:** macOS 13 (Ventura) or newer (universal binary: Apple Silicon & Intel)
 
 ## Install
