@@ -45,13 +45,42 @@ and `unsafe_op_in_unsafe_fn`. See [hard rules](../AGENTS.md#hard-rules).
 `blink-ring` and `blink-mux` deny indexing and slicing crate-wide because they
 handle potentially untrusted buffers.
 
-## Cross-platform buildability
+## Cross-platform buildability and macOS backend
 
-Windows is the only runtime. With [Windows FFI gated](../AGENTS.md#hard-rules),
+Windows and macOS are supported runtimes. With [platform FFI gated](../AGENTS.md#hard-rules),
 `cargo check`, `cargo test`, and `cargo clippy` work across the workspace on
-macOS and Linux. Stubs report `Unsupported`; they are not a silent fallback.
+macOS, Linux, and Windows. Stubs on Linux report `Unsupported`; they are not a
+silent fallback.
 `cargo xwin clippy --target x86_64-pc-windows-msvc` typechecks but never links or
-runs; C build scripts can fail without libclang. `windows-latest` CI is authoritative.
+runs; C build scripts can fail without libclang. `windows-latest` and `macos-latest`
+CI jobs are authoritative.
+
+### macOS pipeline
+
+The macOS backend mirrors Windows' zero-copy hardware-encode architecture for
+both Apple Silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`):
+
+- **Capture (`blink-capture/src/mac.rs`):** `ScreenCaptureKit` (`SCStream`)
+  outputs NV12 (`kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`)
+  `IOSurface`-backed `CVPixelBuffer`s directly, with no CPU readback or color
+  conversion pass.
+- **Encode (`blink-encode/src/mac/`):** `VideoToolbox` (`VTCompressionSession`)
+  with hardware acceleration required, `RealTime = true`,
+  `AllowFrameReordering = false`, High profile, CBR-like `DataRateLimits`,
+  `PixelAspectRatio` for `stretch_to`, forced 1 s IDRs, and reusable
+  AVCC-to-Annex B conversion. SPS/PPS are synced to the ring after the first
+  IDR per mode change.
+- **Audio (`blink-audio/src/mac/`):** Audio-only `ScreenCaptureKit` `SCStream`
+  (macOS 13+, 48 kHz stereo) feeding the shared `Mix` / `Timeline`, encoded to
+  raw AAC-LC via `AudioToolbox` `AudioConverter`.
+- **System (`blink-sys`):** `CLOCK_UPTIME_RAW` (matching
+  `CMClockGetHostTimeClock()`), `QOS_CLASS_UTILITY` / `QOS_CLASS_BACKGROUND` +
+  `IOPOL_THROTTLE`, `flock` single instance, file-based wake event,
+  `NSApplication` event pump, async `NSSound` chimes, and per-user
+  `LaunchAgent` autostart (`~/Library/LaunchAgents/com.blink.recorder.plist`).
+- **Packaging (`scripts/package-macos.sh`):** Universal `blink.app` (`lipo`) and
+  `blink-universal.dmg`, supporting ad-hoc signing locally and Developer ID +
+  `notarytool` notarization in releases.
 
 ## Architecture decisions
 

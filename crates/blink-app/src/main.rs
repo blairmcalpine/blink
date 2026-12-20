@@ -20,43 +20,43 @@
 // while plain `pub` trips the denied `unreachable_pub`. `expect` documents
 // that conflict. The pure modules are only used by the Windows engine and by
 // tests.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod chime;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod clip;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod cut;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod decide;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod engine;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod icon;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -67,31 +67,31 @@ mod keys;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod logging;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod mapping;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod pipeline;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod reload;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod shared;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -109,7 +109,12 @@ const SETTINGS_FLAG: &str = "--settings";
 /// The argument that runs the recorder and opens the settings window.
 const OPEN_SETTINGS_FLAG: &str = "--open-settings";
 
+#[cfg(target_os = "macos")]
+static MAIN_THREAD_ID: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    let _ = MAIN_THREAD_ID.set(std::thread::current().id());
     let mut settings = false;
     let mut open_settings = false;
     let mut unknown = Vec::new();
@@ -141,14 +146,14 @@ fn run_settings() -> ExitCode {
         tracing::error!("cannot locate the per-user config folder");
         return ExitCode::FAILURE;
     };
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let run_key = RunKey::for_this_exe();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let autostart = run_key
         .as_ref()
         .map(|key| -> &dyn blink_ui::AutostartSetting { key });
-    // Starting at sign-in is a Windows feature; elsewhere there is no row.
-    #[cfg(not(windows))]
+    // Starting at sign-in is only implemented on Windows and macOS.
+    #[cfg(not(any(windows, target_os = "macos")))]
     let autostart = None;
     let audio_devices = query_audio_devices();
     match blink_ui::run(&path, autostart, audio_devices) {
@@ -167,27 +172,27 @@ fn run_settings() -> ExitCode {
     }
 }
 
-/// Starting this blink.exe at sign-in, through the per-user Run key.
-#[cfg(windows)]
+/// Starting this blink executable at sign-in.
+#[cfg(any(windows, target_os = "macos"))]
 struct RunKey {
     exe: std::path::PathBuf,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl RunKey {
     /// `None`, with a warning, when the running executable's path is
     /// unknown; the settings window then has no startup row.
     fn for_this_exe() -> Option<Self> {
         std::env::current_exe()
             .inspect_err(|error| {
-                tracing::warn!(error = %ErrorChain(error), "cannot locate blink.exe for the startup setting");
+                tracing::warn!(error = %ErrorChain(error), "cannot locate blink executable for the startup setting");
             })
             .ok()
             .map(|exe| Self { exe })
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl blink_ui::AutostartSetting for RunKey {
     fn read(&self) -> Result<blink_sys::Autostart, Box<dyn std::error::Error + Send + Sync>> {
         Ok(blink_sys::read_autostart(&self.exe)?)
@@ -201,7 +206,7 @@ impl blink_ui::AutostartSetting for RunKey {
 /// Lists active output and input endpoints once before opening the settings
 /// window. Runs only in the short-lived `--settings` process, never in the
 /// capture engine.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn query_audio_devices() -> blink_ui::AudioDevices {
     let mut error = None;
     let outputs = list_ui_devices(blink_audio::AudioDeviceKind::Output, &mut error);
@@ -213,14 +218,14 @@ fn query_audio_devices() -> blink_ui::AudioDevices {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn list_ui_devices(
     kind: blink_audio::AudioDeviceKind,
     first_error: &mut Option<String>,
 ) -> Vec<blink_ui::AudioDevice> {
     match blink_audio::list_devices(kind) {
         // `blink-ui` defines its own plain `AudioDevice` type so it stays
-        // independent of the Windows FFI `blink-audio` crate.
+        // independent of the FFI `blink-audio` crate.
         Ok(devices) => devices
             .into_iter()
             .map(|device| blink_ui::AudioDevice {
@@ -236,29 +241,35 @@ fn list_ui_devices(
                 error = %ErrorChain(&error),
                 "cannot list audio devices for settings"
             );
-            first_error.get_or_insert_with(|| "Could not list Windows audio devices.".to_owned());
+            first_error.get_or_insert_with(|| "Could not list system audio devices.".to_owned());
             Vec::new()
         }
     }
 }
 
-/// Audio device enumeration is Windows-only; elsewhere settings still opens
-/// with System default selectable.
-#[cfg(not(windows))]
+/// Audio device enumeration is only available on Windows and macOS; elsewhere
+/// settings still opens with System default selectable.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn query_audio_devices() -> blink_ui::AudioDevices {
     blink_ui::AudioDevices::default()
 }
 /// Tells the user the process crashed; release builds have no console.
-#[cfg(windows)]
+/// On macOS, `rfd` dialogs panic off the main thread, so worker crashes log
+/// to `crash.log` without opening a dialog.
+#[cfg(any(windows, target_os = "macos"))]
 fn notify_crash(message: &str) {
+    #[cfg(target_os = "macos")]
+    if MAIN_THREAD_ID.get().copied() != Some(std::thread::current().id()) {
+        return;
+    }
     engine::show_error(message);
 }
 
 /// Other hosts have the panic on stderr already.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 const fn notify_crash(_message: &str) {}
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn run_recorder(open_settings: bool) -> ExitCode {
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "blink starting");
     match engine::run(open_settings) {
@@ -272,10 +283,10 @@ fn run_recorder(open_settings: bool) -> ExitCode {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn run_recorder(_open_settings: bool) -> ExitCode {
     tracing::error!(
-        "blink records with DXGI Desktop Duplication and NVENC, so it only runs on Windows; \
+        "blink records on Windows and macOS only; \
          `blink {SETTINGS_FLAG}` opens the settings window on this host"
     );
     ExitCode::FAILURE

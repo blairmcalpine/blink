@@ -28,7 +28,7 @@ mod autostart;
 mod backoff;
 mod clock;
 #[cfg_attr(
-    windows,
+    any(windows, target_os = "macos"),
     expect(
         clippy::redundant_pub_crate,
         reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -36,12 +36,19 @@ mod clock;
 )]
 mod error;
 mod error_chain;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod event;
 mod fs;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
+#[cfg_attr(
+    target_os = "macos",
+    expect(
+        clippy::redundant_pub_crate,
+        reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
+    )
+)]
 mod instance;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod messages;
 #[cfg(windows)]
 #[expect(
@@ -49,28 +56,30 @@ mod messages;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod registry;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod sound;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod thread;
 
 pub use autostart::Autostart;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use autostart::{read_autostart, write_autostart};
 pub use backoff::Backoff;
 pub use clock::QpcClock;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use clock::{qpc_counter, qpc_now};
 pub use error::SysError;
 pub use error_chain::ErrorChain;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use event::NamedEvent;
-pub use fs::{rename_no_replace, rename_replacing};
-#[cfg(windows)]
+pub use fs::{open_folder, rename_no_replace, rename_replacing};
+#[cfg(any(windows, target_os = "macos"))]
 pub use instance::SingleInstance;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use messages::pump_messages;
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
+pub use messages::take_reopen_request;
+#[cfg(any(windows, target_os = "macos"))]
 pub use sound::play_wav;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use thread::{BackgroundMode, ThreadPriority, set_current_thread_priority};

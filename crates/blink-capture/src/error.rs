@@ -18,11 +18,29 @@ use windows::core::HRESULT;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CaptureError {
-    /// Desktop capture is only implemented on Windows; this build has no
-    /// capture backend.
-    #[cfg(not(windows))]
-    #[error("desktop capture is only supported on Windows")]
+    /// Desktop capture is not implemented on this platform.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[error("desktop capture is not supported on this platform")]
     Unsupported,
+    /// macOS Screen Recording permission has not been granted.
+    #[cfg(target_os = "macos")]
+    #[error(
+        "Screen Recording permission is required. Enable blink in System Settings > Privacy & Security > Screen Recording, then restart blink."
+    )]
+    PermissionDenied,
+    /// A `ScreenCaptureKit` call failed.
+    #[cfg(target_os = "macos")]
+    #[error("failed to {context}: {message}")]
+    ScreenCaptureKit {
+        /// What was being attempted.
+        context: &'static str,
+        /// Description from `NSError`.
+        message: String,
+    },
+    /// No primary display was returned by `ScreenCaptureKit`.
+    #[cfg(target_os = "macos")]
+    #[error("no primary display found")]
+    NoPrimaryDisplay,
     /// A Windows API call failed.
     #[cfg(windows)]
     #[error("failed to {context}")]
@@ -57,7 +75,7 @@ pub enum CaptureError {
     #[error("no adapter owns the primary desktop output")]
     NoPrimaryOutput,
     /// The QPC clock could not be read.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[error(transparent)]
     Clock(#[from] blink_sys::SysError),
     /// A Windows call reported success but returned no object.

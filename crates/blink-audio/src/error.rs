@@ -4,10 +4,19 @@
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum AudioError {
-    /// Audio capture only exists on Windows; this is a stub build.
-    #[cfg(not(windows))]
-    #[error("audio capture is only available on Windows")]
+    /// Audio capture is not implemented on this platform.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[error("audio capture is not available on this platform")]
     Unsupported,
+    /// A macOS audio framework call failed.
+    #[cfg(target_os = "macos")]
+    #[error("failed to {context}: {message}")]
+    Mac {
+        /// What was being attempted.
+        context: &'static str,
+        /// Error detail or `OSStatus`.
+        message: String,
+    },
     /// A Windows API call failed.
     #[cfg(windows)]
     #[error("failed to {context}")]
@@ -41,7 +50,7 @@ pub enum AudioError {
     #[error("selected audio endpoint has the wrong data flow direction")]
     WrongDeviceFlow,
     /// The QPC clock could not be read.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[error(transparent)]
     Clock(#[from] blink_sys::SysError),
     /// The endpoint accepted none of the capture formats blink can consume

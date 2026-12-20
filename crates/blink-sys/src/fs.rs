@@ -27,6 +27,36 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     retry_sharing_violations(|| imp::rename_no_replace(from, to))
 }
 
+/// Opens `path` in the system file manager (`explorer.exe` on Windows,
+/// `open` on macOS).
+///
+/// # Errors
+///
+/// The spawn error, or [`io::ErrorKind::Unsupported`] on platforms without a
+/// configured file manager opener.
+pub fn open_folder(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(path)
+            .spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(path).spawn()?;
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = path;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "opening folders is not supported on this platform",
+        ))
+    }
+}
+
 #[cfg(not(windows))]
 fn retry_sharing_violations(mut rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     rename()

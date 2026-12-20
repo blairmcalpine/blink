@@ -46,8 +46,8 @@ mod annexb;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 #[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "used only by the Windows encoder")
+    all(not(windows), not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "used only by the hardware encoder")
 )]
 mod config;
 #[expect(
@@ -60,8 +60,8 @@ mod ffi;
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 #[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "used only by the Windows encoder")
+    all(not(windows), not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "used only by the hardware encoder")
 )]
 mod idr;
 #[expect(
@@ -85,13 +85,17 @@ mod status;
 
 #[cfg(windows)]
 mod encoder;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod error;
+#[cfg(target_os = "macos")]
+mod mac;
 
 pub use annexb::ParameterSetError;
 pub use config::{EncoderConfig, EncoderConfigError, Preset};
 #[cfg(windows)]
 pub use encoder::{EncodedFrame, Encoder, MAX_REGISTERED_TEXTURES};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use error::EncodeError;
+#[cfg(target_os = "macos")]
+pub use mac::{EncodedFrame, Encoder, MAX_REGISTERED_TEXTURES};
 pub use status::NvencStatus;

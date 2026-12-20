@@ -32,5 +32,39 @@ features = [
     "Win32_Graphics_Gdi",
 ]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+blink-ring = { path = "../blink-ring" }
+blink-sys = { path = "../blink-sys" }
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3.2", features = [
+    "CFArray",
+    "CFDictionary",
+    "CFNumber",
+    "CFString",
+] }
+objc2-core-graphics = { version = "0.3.2", features = [
+    "CGDirectDisplay",
+    "CGDisplayConfiguration",
+    "CGWindow",
+] }
+objc2-core-media = { version = "0.3.2", features = ["CMSampleBuffer", "CMTime"] }
+objc2-core-video = { version = "0.3.2", features = [
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSError", "NSString"] }
+objc2-screen-capture-kit = { version = "0.3.2", features = [
+    "SCShareableContent",
+    "SCStream",
+    "block2",
+    "dispatch2",
+    "objc2-core-media",
+] }
+tracing.workspace = true
+
 [lints]
 workspace = true

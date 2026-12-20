@@ -4,7 +4,7 @@
 # license files inside each crate and the output is the same on every machine.
 
 # The notices cover what ships: the Windows binary.
-targets = ["x86_64-pc-windows-msvc"]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # Workspace crates are blink itself, under the repository's own licenses.

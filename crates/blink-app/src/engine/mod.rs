@@ -99,13 +99,22 @@ fn warn_in_background(message: String) {
     report_in_background(rfd::MessageLevel::Warning, message);
 }
 
-/// Shows a message box at `level` on its own thread.
+/// Shows a message box at `level` on its own thread on Windows. On macOS,
+/// `AppKit` requires dialogs on the main thread, so it is shown directly.
 fn report_in_background(level: rfd::MessageLevel, message: String) {
-    let shown = thread::Builder::new()
-        .name("blink-dialog".to_owned())
-        .spawn(move || message_box(level, &message));
-    if let Err(error) = shown {
-        tracing::warn!(error = %ErrorChain(&error), "cannot show a warning dialog");
+    #[cfg(windows)]
+    {
+        let shown = thread::Builder::new()
+            .name("blink-dialog".to_owned())
+            .spawn(move || message_box(level, &message));
+        if let Err(error) = shown {
+            tracing::warn!(error = %ErrorChain(&error), "cannot show a warning dialog");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        message_box(level, &message);
+        drop(message);
     }
 }
 
@@ -128,8 +137,8 @@ pub(crate) fn run(open_settings: bool) -> anyhow::Result<ExitCode> {
             .context("blink is already running, but cannot ask it to open its settings")?;
         return Ok(ExitCode::SUCCESS);
     };
-    let config_path = blink_config::default_config_path()
-        .context("cannot locate the per-user config folder (%APPDATA%)")?;
+    let config_path =
+        blink_config::default_config_path().context("cannot locate the per-user config folder")?;
     let config = load_config(&config_path).unwrap_or_else(|| {
         tracing::warn!(path = %config_path.display(), "using the default settings");
         Config::default()
@@ -259,6 +268,11 @@ impl Engine {
                 tracing::info!("blink was started again; opening settings");
                 self.open_settings();
             }
+            #[cfg(target_os = "macos")]
+            if blink_sys::take_reopen_request() {
+                tracing::info!("blink was reopened; opening settings");
+                self.open_settings();
+            }
             while let Ok(event) = self.received.try_recv() {
                 match event {
                     EngineEvent::CaptureFatal(message) => {
@@ -296,7 +310,9 @@ impl Engine {
 
     fn capture_changed(&mut self, state: CaptureState) {
         match &state {
-            CaptureState::Retrying { failures, error } if escalate(*failures) => {
+            CaptureState::Retrying { failures, error }
+                if escalate(*failures) && !is_permission_error(error) =>
+            {
                 warn_in_background(format!(
                     "blink is not recording: capture failed {failures} times in a row and keeps \
                      retrying.\n\nLatest error: {error}"
@@ -376,7 +392,7 @@ impl Engine {
         if let Err(error) = std::fs::create_dir_all(dir) {
             tracing::warn!(error = %ErrorChain(&error), dir = %dir.display(), "cannot create the clips folder");
         }
-        if let Err(error) = Command::new("explorer.exe").arg(dir).spawn() {
+        if let Err(error) = blink_sys::open_folder(dir) {
             tracing::warn!(error = %ErrorChain(&error), "cannot open the clips folder");
         }
     }
@@ -390,7 +406,7 @@ impl Engine {
             return;
         }
         let child = std::env::current_exe()
-            .context("cannot locate blink.exe")
+            .context("cannot locate the blink executable")
             .and_then(|exe| {
                 Command::new(exe)
                     .arg(crate::SETTINGS_FLAG)
@@ -499,12 +515,16 @@ impl Engine {
     }
 }
 
+fn is_permission_error(error: &str) -> bool {
+    error.contains("Screen Recording permission is required")
+}
+
 fn open_log_folder() {
     let Some(dir) = crate::logging::log_dir() else {
         tracing::warn!("no log folder: the per-user local data folder is unknown");
         return;
     };
-    if let Err(error) = Command::new("explorer.exe").arg(&dir).spawn() {
+    if let Err(error) = blink_sys::open_folder(&dir) {
         tracing::warn!(error = %ErrorChain(&error), dir = %dir.display(), "cannot open the log folder");
     }
 }
