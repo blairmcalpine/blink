@@ -35,6 +35,7 @@ jobs:
       miri: ${{ github.event_name != 'pull_request' || steps.filter.outputs.miri == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
       notices: ${{ github.event_name != 'pull_request' || steps.filter.outputs.notices == 'true' }}
+      site: ${{ github.event_name != 'pull_request' || steps.filter.outputs.site == 'true' }}
     steps:
       - name: Filter changed paths
         if: github.event_name == 'pull_request'
@@ -55,6 +56,10 @@ jobs:
               - "Cargo.lock"
               - "Cargo.toml"
               - "crates/blink-ring/**"
+            site:
+              - ".github/workflows/ci.yml"
+              - ".github/workflows/pages.yml"
+              - "site/**"
             deps:
               - ".github/workflows/ci.yml"
               - "**/Cargo.toml"
@@ -337,6 +342,33 @@ jobs:
       - name: THIRD-PARTY-NOTICES.txt is current
         run: just notices-check
 
+  site:
+    name: site
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Typecheck and build site
+        working-directory: site
+        run: npm run build
+
   ci-success:
     name: ci-success
     if: always()
@@ -353,6 +385,7 @@ jobs:
       - deny
       - machete
       - notices
+      - site
     # A job skipped by the `changes` filter counts as passing.
     steps:
       - name: Fail if any required job did not succeed
