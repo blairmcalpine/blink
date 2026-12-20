@@ -2,7 +2,7 @@
 
 use blink_ring::media::AudioFormat;
 
-use crate::{AudioConfig, AudioError, AudioSink};
+use crate::{AudioConfig, AudioError, AudioSink, MicState};
 
 /// A running audio capture thread. On this host it cannot be created:
 /// [`AudioCapture::start`] always fails with [`AudioError::Unsupported`].
@@ -37,6 +37,12 @@ impl AudioCapture {
     #[must_use]
     pub const fn is_finished(&self) -> bool {
         true
+    }
+
+    /// Current microphone state (always off when audio is unavailable).
+    #[must_use]
+    pub const fn mic_state(&self) -> MicState {
+        MicState::Off
     }
 
     /// Stops capture and reports how the audio thread ended.

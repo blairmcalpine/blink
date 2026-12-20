@@ -50,7 +50,9 @@ mod duplicator;
     )
 )]
 mod error;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(not(any(windows, target_os = "macos")))]
 mod unsupported;
 
 #[cfg(windows)]
@@ -58,5 +60,10 @@ pub use device::{AdapterInfo, CaptureDevice, create_device};
 #[cfg(windows)]
 pub use duplicator::{CaptureEvent, CapturedFrame, DesktopDuplicator, TEXTURE_POOL_SIZE};
 pub use error::CaptureError;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub use mac::{
+    AdapterInfo, CaptureDevice, CaptureEvent, CapturedFrame, DesktopDuplicator, TEXTURE_POOL_SIZE,
+    create_device,
+};
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use unsupported::{CaptureDevice, create_device};

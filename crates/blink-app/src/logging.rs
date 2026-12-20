@@ -22,7 +22,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 /// Keeps the log writer flushing; drop it last, when the process exits.
 pub(crate) struct LogGuard {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     _worker: Option<tracing_appender::non_blocking::WorkerGuard>,
 }
 
@@ -35,7 +35,7 @@ pub(crate) fn init(prefix: &str) -> LogGuard {
     let stderr = cfg!(any(not(windows), debug_assertions))
         .then(|| tracing_subscriber::fmt::layer().with_writer(std::io::stderr));
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let (file, worker, file_error) = match file::writer(prefix) {
             Ok((writer, worker)) => (Some(writer), Some(worker), None),
@@ -58,7 +58,7 @@ pub(crate) fn init(prefix: &str) -> LogGuard {
         }
         LogGuard { _worker: worker }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = prefix;
         // Fails only if a subscriber is already installed, which then keeps working.
@@ -73,10 +73,10 @@ pub(crate) fn init(prefix: &str) -> LogGuard {
 /// The crash report file in the log folder.
 const CRASH_FILE: &str = "crash.log";
 
-/// [`blink_config::default_log_dir`] on Windows; `None` elsewhere, where
-/// logs go to stderr only.
+/// [`blink_config::default_log_dir`] on Windows and macOS; `None` elsewhere,
+/// where logs go to stderr only.
 pub(crate) fn log_dir() -> Option<PathBuf> {
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "macos")) {
         blink_config::default_log_dir()
     } else {
         None
@@ -134,7 +134,7 @@ fn append(path: &Path, entry: &str) -> bool {
         .is_ok()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod file {
     use anyhow::Context as _;
     use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};

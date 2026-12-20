@@ -14,17 +14,40 @@ pub enum SysError {
         #[source]
         source: windows::core::Error,
     },
+    /// A macOS system call failed.
+    #[cfg(target_os = "macos")]
+    #[error("failed to {context}")]
+    Os {
+        /// What was being attempted.
+        context: &'static str,
+        /// The underlying OS error.
+        #[source]
+        source: std::io::Error,
+    },
     /// `QueryPerformanceFrequency` returned a non-positive frequency.
     #[error("invalid QPC frequency {0}")]
     InvalidQpcFrequency(i64),
     /// A sound to play is not a well-formed WAV file image.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[error("the sound is not a well-formed WAV image")]
     InvalidWav,
-    /// `PlaySoundW` could not play a sound.
-    #[cfg(windows)]
-    #[error("Windows could not play the sound")]
+    /// The OS could not play a sound.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[error("could not play the sound")]
     PlaySound,
+}
+
+/// Attaches context to a `std::io::Result` on macOS.
+#[cfg(target_os = "macos")]
+pub(crate) trait OsContext<T> {
+    fn os_context(self, context: &'static str) -> Result<T, SysError>;
+}
+
+#[cfg(target_os = "macos")]
+impl<T> OsContext<T> for std::io::Result<T> {
+    fn os_context(self, context: &'static str) -> Result<T, SysError> {
+        self.map_err(|source| SysError::Os { context, source })
+    }
 }
 
 /// Attaches context to a `windows` result.

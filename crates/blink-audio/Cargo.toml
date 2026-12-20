@@ -33,5 +33,26 @@ features = [
     "Win32_UI_Shell_PropertiesSystem",
 ]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+blink-sys = { path = "../blink-sys" }
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-audio-toolbox = { version = "0.3.2", features = ["AudioConverter", "AudioQueue"] }
+objc2-core-audio = { version = "0.3.2", features = ["AudioHardware"] }
+objc2-core-audio-types = { version = "0.3.2", features = ["CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3.2", features = ["CFString"] }
+objc2-core-graphics = { version = "0.3.2", features = ["CGDirectDisplay"] }
+objc2-core-media = { version = "0.3.2", features = ["CMBlockBuffer", "CMSampleBuffer", "CMTime"] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSError"] }
+objc2-screen-capture-kit = { version = "0.3.2", features = [
+    "SCShareableContent",
+    "SCStream",
+    "block2",
+    "dispatch2",
+    "objc2-core-media",
+] }
+tracing.workspace = true
+
 [lints]
 workspace = true

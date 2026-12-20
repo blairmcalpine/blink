@@ -13,7 +13,7 @@ use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFA
 #[cfg(windows)]
 use windows::core::PCWSTR;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::SysError;
 
 /// Bytes in a chunk header: a four-byte id and a little-endian `u32` size.
@@ -29,8 +29,8 @@ const MIN_FMT_LEN: usize = 16;
 ///
 /// [`SysError::InvalidWav`] if `wav` is not a RIFF `WAVE` image whose RIFF
 /// length and chunk sizes all stay inside the slice, with a `fmt ` chunk
-/// before the `data` chunk, and [`SysError::PlaySound`] if Windows cannot play it (no output device,
-/// say, or a format it does not support).
+/// before the `data` chunk, and [`SysError::PlaySound`] if the OS cannot play
+/// it (no output device, say, or a format it does not support).
 #[cfg(windows)]
 pub fn play_wav(wav: &'static [u8]) -> Result<(), SysError> {
     if !is_wav_image(wav) {
@@ -52,6 +52,42 @@ pub fn play_wav(wav: &'static [u8]) -> Result<(), SysError> {
         )
     };
     if played.as_bool() {
+        Ok(())
+    } else {
+        Err(SysError::PlaySound)
+    }
+}
+
+/// Starts playing `wav` asynchronously via `NSSound` on macOS.
+///
+/// # Errors
+///
+/// [`SysError::InvalidWav`] if `wav` is malformed, or [`SysError::PlaySound`]
+/// if `NSSound` rejects or cannot start playback.
+#[cfg(target_os = "macos")]
+pub fn play_wav(wav: &'static [u8]) -> Result<(), SysError> {
+    use std::cell::RefCell;
+
+    use objc2::AnyThread;
+    use objc2::rc::Retained;
+    use objc2_app_kit::NSSound;
+    use objc2_foundation::NSData;
+
+    thread_local! {
+        static CURRENT: RefCell<Option<Retained<NSSound>>> = const { RefCell::new(None) };
+    }
+
+    if !is_wav_image(wav) {
+        return Err(SysError::InvalidWav);
+    }
+    let data = NSData::with_bytes(wav);
+    let sound = NSSound::initWithData(NSSound::alloc(), &data).ok_or(SysError::PlaySound)?;
+    CURRENT.with(|slot| {
+        if let Some(prev) = slot.borrow_mut().replace(sound.clone()) {
+            let _stopped = prev.stop();
+        }
+    });
+    if sound.play() {
         Ok(())
     } else {
         Err(SysError::PlaySound)

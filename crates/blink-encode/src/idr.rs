@@ -43,6 +43,10 @@ impl IdrScheduler {
     }
 
     /// Forgets the last IDR so the next frame is one (after a reconfigure).
+    #[cfg_attr(
+        all(not(windows), not(test)),
+        expect(dead_code, reason = "used only by the Windows encoder")
+    )]
     pub(crate) const fn reset(&mut self) {
         self.last_idr = None;
     }

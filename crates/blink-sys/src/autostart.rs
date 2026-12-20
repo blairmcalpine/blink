@@ -14,9 +14,11 @@
 
 #[cfg(any(windows, test))]
 use std::ffi::{OsStr, OsString};
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 use std::path::Path;
 
+#[cfg(target_os = "macos")]
+use crate::SysError;
 #[cfg(windows)]
 use crate::{SysError, registry};
 
@@ -90,6 +92,111 @@ pub fn write_autostart(exe: &Path, enabled: bool) -> Result<(), SysError> {
         VALUE_NAME,
         "delete blink's startup-apps entry",
     )
+}
+
+/// Label of blink's per-user `LaunchAgent` plist on macOS.
+#[cfg(target_os = "macos")]
+const LAUNCH_AGENT_PLIST: &str = "com.blink.recorder.plist";
+
+#[cfg(target_os = "macos")]
+fn launch_agent_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .map(|home| {
+            home.join("Library")
+                .join("LaunchAgents")
+                .join(LAUNCH_AGENT_PLIST)
+        })
+}
+
+/// Reads whether macOS starts `exe` at sign-in via a per-user `LaunchAgent`.
+///
+/// # Errors
+///
+/// [`SysError::Os`] if the plist exists but cannot be read.
+#[cfg(target_os = "macos")]
+pub fn read_autostart(exe: &Path) -> Result<Autostart, SysError> {
+    let Some(path) = launch_agent_path() else {
+        return Ok(Autostart::Off);
+    };
+    let contents = match std::fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Autostart::Off),
+        Err(source) => {
+            return Err(SysError::Os {
+                context: "read the LaunchAgent plist",
+                source,
+            });
+        }
+    };
+    let exe_str = exe.to_string_lossy();
+    let escaped = xml_escape(&exe_str);
+    let needle = format!("<string>{escaped}</string>");
+    Ok(if contents.contains(&needle) {
+        Autostart::On
+    } else {
+        Autostart::Off
+    })
+}
+
+/// Enables or disables starting `exe` at sign-in via a per-user `LaunchAgent`.
+///
+/// # Errors
+///
+/// [`SysError::Os`] if the plist cannot be written or deleted.
+#[cfg(target_os = "macos")]
+pub fn write_autostart(exe: &Path, enabled: bool) -> Result<(), SysError> {
+    use crate::error::OsContext as _;
+
+    let Some(path) = launch_agent_path() else {
+        return Err(SysError::Os {
+            context: "locate ~/Library/LaunchAgents",
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "HOME is unset"),
+        });
+    };
+    if !enabled {
+        match std::fs::remove_file(&path) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(source) => {
+                return Err(SysError::Os {
+                    context: "delete the LaunchAgent plist",
+                    source,
+                });
+            }
+        }
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).os_context("create ~/Library/LaunchAgents")?;
+    }
+    let escaped = xml_escape(&exe.to_string_lossy());
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.blink.recorder</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{escaped}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+"#
+    );
+    std::fs::write(&path, plist).os_context("write the LaunchAgent plist")
+}
+
+#[cfg(target_os = "macos")]
+fn xml_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// The Run value that starts `exe`: its path in quotes, as the installer

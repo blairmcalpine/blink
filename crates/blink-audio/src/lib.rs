@@ -22,7 +22,14 @@
 
 use blink_ring::media::Timestamp;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(
+        dead_code,
+        reason = "some helpers are only used by the Windows Media Foundation backend"
+    )
+)]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -32,13 +39,27 @@ mod config;
 mod device;
 mod error;
 mod mic;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(
+        dead_code,
+        reason = "mic mixing helpers are only used on Windows until macOS mic capture is added"
+    )
+)]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
 )]
 mod mix;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(
+        dead_code,
+        reason = "S16 and write_le helpers are only used by the Windows backend"
+    )
+)]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -51,7 +72,14 @@ mod pcm;
 )]
 mod pts_queue;
 mod sink;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(
+        dead_code,
+        reason = "Silent packet variant is only used by WASAPI loopback"
+    )
+)]
 #[expect(
     clippy::redundant_pub_crate,
     reason = "restricted visibility in a root-level module conflicts with the denied unreachable_pub"
@@ -60,7 +88,9 @@ mod timeline;
 
 #[cfg(windows)]
 mod imp;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(not(any(windows, target_os = "macos")))]
 mod stub;
 
 pub use config::{
@@ -70,9 +100,11 @@ pub use device::{AudioDevice, AudioDeviceKind};
 pub use error::AudioError;
 #[cfg(windows)]
 pub use imp::{AudioCapture, list_devices};
+#[cfg(target_os = "macos")]
+pub use mac::{AudioCapture, list_devices};
 pub use mic::MicState;
 pub use sink::AudioSink;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use stub::AudioCapture;
 
 /// Sample rate of the captured PCM and of the AAC stream, in hertz.

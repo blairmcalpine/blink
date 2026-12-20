@@ -98,6 +98,26 @@ impl<F: StreamFormat> Producer<F> {
         self.format = format;
     }
 
+    /// Sets `format` on the ring and pushes `payload` under the same lock, so
+    /// the first IDR after a format change is never discarded by clearing the
+    /// ring after the push.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_format_and_push(
+        &mut self,
+        ring: &SharedRing,
+        format: F,
+        meta: PacketMeta,
+        payload: &[u8],
+    ) -> Result<PushOutcome, PushError> {
+        let mut slot = ring.lock();
+        format.clone().set_on(&mut slot.ring);
+        self.epoch = Some(slot.epoch);
+        let outcome = slot.ring.push(meta, payload);
+        drop(slot);
+        self.format = format;
+        outcome
+    }
+
     /// Pushes one packet, first setting the format if the ring is new.
     pub(crate) fn push(
         &mut self,

@@ -25,14 +25,13 @@ impl QpcClock {
         }
     }
 
-    /// The system's QPC frequency, read once per process (Windows fixes it at
-    /// boot).
+    /// The system's clock frequency, read once per process.
     ///
     /// # Errors
     ///
-    /// [`SysError::InvalidQpcFrequency`](crate::SysError::InvalidQpcFrequency)
-    /// or [`SysError::Windows`](crate::SysError::Windows) if the frequency
-    /// cannot be read, which Windows documents as impossible on XP and later.
+    /// `SysError::InvalidQpcFrequency` or `SysError::Windows` if the
+    /// frequency cannot be read, which Windows documents as impossible on XP
+    /// and later.
     #[cfg(windows)]
     pub fn system() -> Result<Self, crate::SysError> {
         use std::sync::OnceLock;
@@ -47,6 +46,17 @@ impl QpcClock {
             if read.is_ok() { frequency } else { 0 }
         });
         Self::new(frequency).ok_or(crate::SysError::InvalidQpcFrequency(frequency))
+    }
+
+    /// The system's monotonic host clock frequency on macOS (`CLOCK_UPTIME_RAW`
+    /// ticks in nanoseconds).
+    ///
+    /// # Errors
+    ///
+    /// Never fails on macOS.
+    #[cfg(target_os = "macos")]
+    pub fn system() -> Result<Self, crate::SysError> {
+        Self::new(1_000_000_000).ok_or(crate::SysError::InvalidQpcFrequency(1_000_000_000))
     }
 
     /// QPC counts per second.
@@ -104,13 +114,45 @@ pub fn qpc_counter() -> Result<i64, crate::SysError> {
     Ok(counter)
 }
 
+/// The raw monotonic counter, in counts of [`QpcClock::system`]'s frequency.
+///
+/// On macOS this reads `CLOCK_UPTIME_RAW` in nanoseconds, the same host clock
+/// that `CMClockGetHostTimeClock()` and `ScreenCaptureKit` timestamps use.
+///
+/// # Errors
+///
+/// `SysError::Os` if the counter cannot be read or overflows `i64`.
+#[cfg(target_os = "macos")]
+pub fn qpc_counter() -> Result<i64, crate::SysError> {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a valid writable `timespec`, and `CLOCK_UPTIME_RAW` is a
+    // valid monotonic clock identifier on macOS.
+    let status = unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &raw mut ts) };
+    if status != 0 {
+        return Err(crate::SysError::Os {
+            context: "read CLOCK_UPTIME_RAW",
+            source: std::io::Error::last_os_error(),
+        });
+    }
+    ts.tv_sec
+        .checked_mul(1_000_000_000)
+        .and_then(|secs| secs.checked_add(ts.tv_nsec))
+        .ok_or_else(|| crate::SysError::Os {
+            context: "convert CLOCK_UPTIME_RAW to i64",
+            source: std::io::Error::new(std::io::ErrorKind::InvalidData, "clock overflow"),
+        })
+}
+
 /// The current time on the shared timeline: the same clock as captured
 /// frames and audio packets.
 ///
 /// # Errors
 ///
 /// Any error from [`QpcClock::system`] or [`qpc_counter`].
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn qpc_now() -> Result<Timestamp, crate::SysError> {
     let clock = QpcClock::system()?;
     Ok(clock.to_ticks(qpc_counter()?))
