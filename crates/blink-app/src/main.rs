@@ -2,15 +2,16 @@
 //!
 //! `blink` runs the recorder: a capture-plus-encode thread feeding NVENC
 //! packets into the clip ring, an audio thread, a save thread, and the tray
-//! and hotkey thread that drives them (see `engine`). `blink --settings` runs
-//! the settings window instead, as a separate short-lived process, so the
-//! recorder never loads a UI toolkit. `blink --open-settings` runs the
-//! recorder and has it open the settings window once started, as the
-//! installer's "Launch blink" and the Start menu shortcut do. Starting blink while it already runs asks
-//! the running recorder to open its settings window instead.
+//! and hotkey thread that drives them (see `engine`). Launching `blink`
+//! directly opens the settings window once started, or asks the running
+//! recorder to open its settings window if blink is already running.
+//! `blink --silent` starts the recorder in the background without opening
+//! settings, as autostart entries do. `blink --settings` runs the settings
+//! window instead, as a separate short-lived process, so the recorder never
+//! loads a UI toolkit.
 //!
-//! The recorder only runs on Windows; elsewhere the binary still builds, and
-//! `--settings` works for UI development.
+//! The recorder only runs on Windows and macOS; elsewhere the binary still
+//! builds, and `--settings` works for UI development.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
@@ -101,13 +102,10 @@ mod status;
 use std::ffi::OsStr;
 use std::process::ExitCode;
 
-use blink_sys::ErrorChain;
+use blink_sys::{ErrorChain, SILENT_FLAG};
 
 /// The argument that runs the settings window instead of the recorder.
 const SETTINGS_FLAG: &str = "--settings";
-
-/// The argument that runs the recorder and opens the settings window.
-const OPEN_SETTINGS_FLAG: &str = "--open-settings";
 
 #[cfg(target_os = "macos")]
 static MAIN_THREAD_ID: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
@@ -116,13 +114,13 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let _ = MAIN_THREAD_ID.set(std::thread::current().id());
     let mut settings = false;
-    let mut open_settings = false;
+    let mut silent = false;
     let mut unknown = Vec::new();
     for arg in std::env::args_os().skip(1) {
         if arg == OsStr::new(SETTINGS_FLAG) {
             settings = true;
-        } else if arg == OsStr::new(OPEN_SETTINGS_FLAG) {
-            open_settings = true;
+        } else if arg == OsStr::new(SILENT_FLAG) {
+            silent = true;
         } else {
             unknown.push(arg);
         }
@@ -136,7 +134,7 @@ fn main() -> ExitCode {
     if settings {
         run_settings()
     } else {
-        run_recorder(open_settings)
+        run_recorder(!silent)
     }
 }
 

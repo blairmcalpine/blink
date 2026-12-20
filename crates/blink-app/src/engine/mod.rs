@@ -120,8 +120,8 @@ fn report_in_background(level: rfd::MessageLevel, message: String) {
 
 /// Runs the recorder until Quit, opening the settings window once started
 /// when `open_settings` is set. If blink is already running, asks it to open
-/// its settings window and returns. Startup failures are returned; the caller
-/// logs and shows them.
+/// its settings window (unless started silently) and returns. Startup failures
+/// are returned; the caller logs and shows them.
 pub(crate) fn run(open_settings: bool) -> anyhow::Result<ExitCode> {
     if let Err(error) = blink_sys::set_current_thread_priority(ThreadPriority::BelowNormal) {
         tracing::warn!(error = %ErrorChain(&error), "could not lower the tray thread priority");
@@ -131,10 +131,14 @@ pub(crate) fn run(open_settings: bool) -> anyhow::Result<ExitCode> {
     let Some(_instance) = SingleInstance::acquire(INSTANCE_MUTEX)
         .context("cannot check whether blink is already running")?
     else {
-        tracing::info!("blink is already running; asking it to open its settings");
-        settings_requests
-            .set()
-            .context("blink is already running, but cannot ask it to open its settings")?;
+        if open_settings {
+            tracing::info!("blink is already running; asking it to open its settings");
+            settings_requests
+                .set()
+                .context("blink is already running, but cannot ask it to open its settings")?;
+        } else {
+            tracing::info!("blink is already running; exiting");
+        }
         return Ok(ExitCode::SUCCESS);
     };
     let config_path =
@@ -311,7 +315,7 @@ impl Engine {
     fn capture_changed(&mut self, state: CaptureState) {
         match &state {
             CaptureState::Retrying { failures, error }
-                if escalate(*failures) && !is_permission_error(error) =>
+                if escalate(*failures) && !suppress_retry_dialog(error) =>
             {
                 warn_in_background(format!(
                     "blink is not recording: capture failed {failures} times in a row and keeps \
@@ -515,8 +519,9 @@ impl Engine {
     }
 }
 
-fn is_permission_error(error: &str) -> bool {
+fn suppress_retry_dialog(error: &str) -> bool {
     error.contains("Screen Recording permission is required")
+        || error.contains("no primary display found")
 }
 
 fn open_log_folder() {

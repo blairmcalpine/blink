@@ -22,6 +22,10 @@ use crate::SysError;
 #[cfg(windows)]
 use crate::{SysError, registry};
 
+/// Flag passed by autostart entries (Windows Run key and macOS `LaunchAgent`)
+/// so blink starts recording in the background without opening settings.
+pub const SILENT_FLAG: &str = "--silent";
+
 /// The per-user key whose values Windows starts at sign-in.
 #[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -181,6 +185,7 @@ pub fn write_autostart(exe: &Path, enabled: bool) -> Result<(), SysError> {
   <key>ProgramArguments</key>
   <array>
     <string>{escaped}</string>
+    <string>{SILENT_FLAG}</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -200,12 +205,14 @@ fn xml_escape(input: &str) -> String {
 }
 
 /// The Run value that starts `exe`: its path in quotes, as the installer
-/// writes it, so a path with spaces is not split.
+/// writes it, so a path with spaces is not split, followed by [`SILENT_FLAG`]
+/// so sign-in starts blink in the background.
 #[cfg(any(windows, test))]
 fn run_command(exe: &OsStr) -> OsString {
     let mut command = OsString::from("\"");
     command.push(exe);
-    command.push("\"");
+    command.push("\" ");
+    command.push(SILENT_FLAG);
     command
 }
 
@@ -280,7 +287,7 @@ mod tests {
     fn run_command_quotes_the_path() {
         assert_eq!(
             run_command(OsStr::new(INSTALLED)),
-            OsString::from(format!("\"{INSTALLED}\""))
+            OsString::from(format!("\"{INSTALLED}\" {SILENT_FLAG}"))
         );
     }
 
@@ -339,12 +346,14 @@ mod tests {
     fn classify_states() {
         let exe = Path::new(INSTALLED);
         let ours = format!("\"{INSTALLED}\"");
+        let ours_silent = format!("\"{INSTALLED}\" {SILENT_FLAG}");
         let elsewhere = r#""D:\old\blink.exe""#;
         let disabled: &[u8] = &[0x03, 0, 0, 0];
         let enabled: &[u8] = &[0x02, 0, 0, 0];
         assert_eq!(classify(None, None, exe), Autostart::Off);
         assert_eq!(classify(None, Some(disabled), exe), Autostart::Off);
         assert_eq!(classify(Some(&ours), None, exe), Autostart::On);
+        assert_eq!(classify(Some(&ours_silent), None, exe), Autostart::On);
         assert_eq!(classify(Some(&ours), Some(enabled), exe), Autostart::On);
         assert_eq!(
             classify(Some(&ours), Some(disabled), exe),
