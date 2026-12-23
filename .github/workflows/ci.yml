@@ -386,14 +386,17 @@ jobs:
       - machete
       - notices
       - site
-    # A job skipped by the `changes` filter counts as passing.
+    # A job skipped by the `changes` filter counts as passing. Anything else
+    # fails, including `abandoned`, the result of a job that never got a runner.
     steps:
-      - name: Fail if any required job did not succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      - name: Fail unless every required job succeeded or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "One or more required jobs did not succeed."
-          echo '${{ toJSON(needs) }}'
-          exit 1
-
-      - name: All required jobs succeeded
-        run: echo "All required jobs succeeded."
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<<"${NEEDS}")"
+          if [ -n "${failed}" ]; then
+            echo "One or more required jobs did not succeed:"
+            echo "${failed}"
+            exit 1
+          fi
+          echo "All required jobs succeeded."

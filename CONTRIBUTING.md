@@ -117,6 +117,18 @@ Use a dedicated PR; Dependabot does not update `rust-toolchain.toml`.
 3. Fix new lints; use `#[expect]` only for false positives.
 4. Run `just check` and confirm the MSRV CI job.
 
+## Dependency updates
+
+Dependabot opens weekly Cargo and GitHub Actions PRs.
+`.github/workflows/dependabot.yml` commits regenerated notices to Cargo PRs and
+enables squash auto-merge, so they land once required checks pass. A failing
+check leaves the PR open for a human fix.
+
+The workflow needs the `RELEASE_PLZ_TOKEN` PAT stored as a Dependabot secret
+(`gh secret set RELEASE_PLZ_TOKEN --app dependabot`), separate from the
+Actions secret of the same name. Without it, the notices commit never runs CI
+and auto-merges to `main` skip release-plz and Pages.
+
 ## Pull requests
 
 - Keep PRs focused and draft until ready. Fill in the checklist and smoke tests.
