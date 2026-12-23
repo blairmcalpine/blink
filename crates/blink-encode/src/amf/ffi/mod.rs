@@ -360,7 +360,7 @@ pub(crate) struct AMFComponentVtbl {
     pub(crate) get_property:
         unsafe extern "system" fn(*mut AMFComponent, *const u16, *mut AMFVariantStruct) -> i32,
     pub(crate) _property_storage_rest: [*const c_void; 8],
-    // AMFPropertyStorageEx (13..17) — MSVC reverses overloaded GetPropertyInfo/At
+    // AMFPropertyStorageEx (13..17): MSVC reverses overloaded GetPropertyInfo/At
     pub(crate) _property_storage_ex: [*const c_void; 4],
     // AMFComponent (17..28)
     pub(crate) init: unsafe extern "system" fn(*mut AMFComponent, i32, i32, i32) -> i32,

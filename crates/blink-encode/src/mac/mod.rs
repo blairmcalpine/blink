@@ -97,7 +97,7 @@ impl OutputSlot {
     }
 }
 
-/// `kVTCouldNotFindVideoEncoderErr` — no hardware H.264 encoder exists.
+/// `kVTCouldNotFindVideoEncoderErr`: no hardware H.264 encoder exists.
 const VT_ERR_ENCODER_NOT_FOUND: i32 = -12908;
 
 /// Hardware H.264 encoder backed by `VideoToolbox`.

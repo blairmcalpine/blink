@@ -113,7 +113,7 @@ use blink_sys::{ErrorChain, SILENT_FLAG};
 /// The argument that runs the settings window instead of the recorder.
 const SETTINGS_FLAG: &str = "--settings";
 
-/// Exit code returned by `--settings` when a seamless update has been staged
+/// Exit code returned by `--settings` when an update has been staged
 /// and the engine should exit so the helper can swap and relaunch blink.
 #[cfg(any(windows, target_os = "macos"))]
 const UPDATE_EXIT_CODE: u8 = 75;
