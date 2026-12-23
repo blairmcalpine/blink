@@ -7,10 +7,10 @@ const GITHUB_URL = "https://github.com/blairmcalpine/blink";
 const ISSUES_URL = "https://github.com/blairmcalpine/blink/issues";
 
 const FPS_COMPARISONS = [
-  { name: "NVIDIA ShadowPlay", gain: "+1–2%", bar: 18 },
-  { name: "Steam Game Recording", gain: "+2–4%", bar: 32 },
-  { name: "OBS Studio (NVENC)", gain: "+1–6%", bar: 44 },
-  { name: "Medal.tv", gain: "+3–6%", bar: 48 },
+  { name: "NVIDIA ShadowPlay", gain: "+1-2%", bar: 18 },
+  { name: "Steam Game Recording", gain: "+2-4%", bar: 32 },
+  { name: "OBS Studio (NVENC)", gain: "+1-6%", bar: 44 },
+  { name: "Medal.tv", gain: "+3-6%", bar: 48 },
   { name: "Xbox Game Bar", gain: "up to +10%", bar: 76 },
   { name: "Outplayed (Overwolf)", gain: "+12%", bar: 92 },
 ];
@@ -91,13 +91,13 @@ export function App() {
           <div className="hero-copy">
             <p className="eyebrow">System tray screen clipper · Windows &amp; macOS</p>
             <h1>
-              The fastest, simplest
+              Fast, simple
               <br />
-              screen clipper.
+              screen clipping.
             </h1>
             <p className="lead">
-              One keypress saves your screen, game audio, and mic as an MP4. Recorded straight on
-              your GPU&apos;s hardware encoder — no overlay, no browser engine, no account.
+              One keypress saves your screen, game audio, and mic as an MP4. Recorded on your
+              GPU&apos;s hardware encoder. No overlay, no browser engine, no account.
             </p>
             <div className="actions">
               <a className="btn-primary" href={primary.href}>
@@ -122,7 +122,7 @@ export function App() {
                 <span />
                 <span />
               </div>
-              <span className="frame-title">blink — instant replay</span>
+              <span className="frame-title">blink</span>
               <span className="frame-spec">H.264 · AAC · MP4</span>
             </div>
             <video
@@ -167,8 +167,8 @@ export function App() {
         <section className="bench" aria-label="FPS comparison">
           <div className="section-head">
             <span className="section-tag">Performance</span>
-            <h2>Higher in-game FPS than the usual clippers</h2>
-            <p>Measured advantage compared to popular screen-clipping tools.</p>
+            <h2>Higher in-game FPS than other clippers</h2>
+            <p>Measured FPS difference compared to other screen clippers.</p>
           </div>
           <div className="bench-rows">
             {FPS_COMPARISONS.map((row) => (
@@ -289,8 +289,8 @@ export function App() {
                 <div>
                   <strong>Press F8 to clip</strong>
                   <p>
-                    Saved MP4s go straight to <code>Videos\blink</code>. Right-click the tray icon
-                    to change settings.
+                    Saved MP4s go to <code>Videos\blink</code>. Right-click the tray icon to change
+                    settings.
                   </p>
                 </div>
               </li>

@@ -75,7 +75,7 @@ pub enum Outcome {
     /// closed the window, or saved without changing the config (a changed
     /// [`AutostartSetting`] alone does not write the file).
     Cancelled,
-    /// A seamless update was downloaded and launched; the engine should exit
+    /// An update was downloaded and launched; the engine should exit
     /// so the helper can replace the app and restart it.
     UpdateStarted,
 }

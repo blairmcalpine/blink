@@ -1,4 +1,4 @@
-//! One-shot GitHub Releases update check and seamless install helpers,
+//! One-shot GitHub Releases update check and install helpers,
 //! called only by the short-lived `--settings` process.
 
 use std::fs;

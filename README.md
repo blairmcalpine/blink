@@ -4,14 +4,14 @@
 
 <h1 align="center">blink</h1>
 
-<p align="center">The fastest, simplest screen clipper.</p>
+<p align="center">Fast, simple screen clipping.</p>
 
 https://github.com/user-attachments/assets/82d2706e-12d0-4805-ba24-6f0bdc62e124
 
 blink sits in the system tray and keeps the last 30 seconds of your screen,
 game audio, and microphone. Press **F8** and that moment is saved as an MP4.
-It records on your graphics card's dedicated video encoder with no overlay or
-browser engine—[see how it compares](#performance).
+It records with your GPU's hardware encoder. No overlay, no browser engine.
+[See how it compares](#performance).
 
 ## Requirements
 
@@ -20,28 +20,27 @@ browser engine—[see how it compares](#performance).
 
 ## Install
 
+blink isn't code-signed yet, so Windows and macOS both warn the first time you
+open it. [More about signing](docs/CODE_SIGNING.md).
+
 ### Windows
 1. Download `blink-<version>-x86_64.msi` from the
    [latest release](https://github.com/blairmcalpine/blink/releases/latest).
-   Because blink isn't code-signed yet, your browser may say the download isn't
-   commonly downloaded; keep the file.
-2. Run it (no administrator rights are needed). If Windows shows **Windows
-   protected your PC** with an **Unknown publisher** (because blink isn't
-   code-signed yet), choose **More info**, then **Run anyway**.
-   [More about signing](docs/CODE_SIGNING.md).
+   If your browser warns that the file isn't commonly downloaded, keep it.
+2. Run it (no admin rights needed). If SmartScreen shows **Windows protected
+   your PC**, click **More info**, then **Run anyway**.
 
 ### macOS
 1. Download `blink-universal.dmg` from the
    [latest release](https://github.com/blairmcalpine/blink/releases/latest).
 2. Drag `blink.app` to **Applications** and open it.
-3. Because blink isn't code-signed yet, macOS says it could not verify
-   **blink** is free of malware. Click **Done**, open **System Settings >
-   Privacy & Security**, and click **Open Anyway** next to **blink** (or run
+3. If macOS says it couldn't verify **blink**, click **Done**, open **System
+   Settings > Privacy & Security**, and click **Open Anyway** (or run
    `xattr -dr com.apple.quarantine /Applications/blink.app`).
-4. Grant **Screen Recording** permission when macOS prompts, then reopen if
-   asked. After updating an unsigned build, you may need to toggle **Screen
-   Recording** off and back on. On MacBooks where `F8` is mapped to Play/Pause,
-   use **`Fn+F8`** or change the hotkey in **Settings**.
+4. Grant **Screen Recording** permission when prompted, then reopen if asked.
+   After updating an unsigned build, you may need to toggle **Screen Recording**
+   off and back on. On MacBooks where `F8` is mapped to Play/Pause, use
+   **`Fn+F8`** or change the hotkey in **Settings**.
 
 ## Use
 
@@ -57,19 +56,17 @@ are kept.
 
 ## Performance
 
-No overlay, no browser engine, no account, no ads — just hardware encoding in the
-system tray. Compared to popular clippers, blink delivers:
+There's no overlay, browser engine, account, or ads. It only runs what it needs
+to record, and the Settings window exits when you close it.
 
-- **~1–2% more FPS** than NVIDIA ShadowPlay
-- **~2–4% more FPS** than Steam Game Recording
-- **~1–6% more FPS** than OBS Studio *(NVENC)*, and **~17% more** than OBS *(x264)*
-- **~3–6% more FPS** than Medal.tv
+Compared to other clippers:
+
+- **~1-2% more FPS** than NVIDIA ShadowPlay
+- **~2-4% more FPS** than Steam Game Recording
+- **~1-6% more FPS** than OBS Studio *(NVENC)*, and **~17% more** than OBS *(x264)*
+- **~3-6% more FPS** than Medal.tv
 - **Up to ~10% more FPS** than Xbox Game Bar *(in high-FPS games)*
 - **~12% more FPS** than Outplayed *(Overwolf)*
-
-Unlike bloatware-heavy clippers that keep overlays, social feeds, and background
-browsers running while you play, blink runs only what's needed to record — even
-the Settings window exits the moment you close it.
 
 Methodology: [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md).
 

@@ -295,7 +295,7 @@ impl Engine {
                     }
                     EngineEvent::SettingsClosed(status) => {
                         if self.settings_closed(status) {
-                            tracing::info!("quitting to complete seamless update");
+                            tracing::info!("quitting to install update");
                             return ExitCode::SUCCESS;
                         }
                     }
@@ -451,7 +451,7 @@ impl Engine {
 
     /// Reloads the config whatever the window's outcome: an unchanged save
     /// does not write the file, and hand edits are picked up too. Returns
-    /// `true` when the settings window closed to install a seamless update.
+    /// `true` when the settings window closed to install an update.
     fn settings_closed(&mut self, status: std::io::Result<ExitStatus>) -> bool {
         self.settings_open = false;
         let updating = matches!(

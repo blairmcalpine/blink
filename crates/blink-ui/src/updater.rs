@@ -1,4 +1,4 @@
-//! Update check and seamless install hook for the settings window.
+//! Update check and install hook for the settings window.
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -13,7 +13,7 @@ pub trait AppUpdater: Send + Sync {
     /// available.
     fn check(&self) -> Option<String>;
 
-    /// Downloads, verifies, and launches the seamless update helper.
+    /// Downloads, verifies, and launches the update helper.
     ///
     /// # Errors
     ///
@@ -80,7 +80,7 @@ impl UpdateSlot {
         }
     }
 
-    /// Starts downloading and launching the seamless update helper.
+    /// Starts downloading and launching the update helper.
     pub(crate) fn start_install(&mut self, ctx: &egui::Context) {
         let version = match &self.state {
             UpdateState::Available { version } | UpdateState::Error { version, .. } => {
