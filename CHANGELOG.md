@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1](https://github.com/blairmcalpine/blink/compare/v1.1.0...v1.1.1) - 2026-12-23
+
+### Other
+
+- *(deps)* bump sha2 from 0.10.9 to 0.11.3 ([#49](https://github.com/blairmcalpine/blink/pull/49))
+- tighten copy across docs, site, and comments ([#53](https://github.com/blairmcalpine/blink/pull/53))
+
 ## [1.1.0](https://github.com/blairmcalpine/blink/compare/v1.0.1...v1.1.0) - 2026-12-20
 
 ### Added

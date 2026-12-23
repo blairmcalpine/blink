@@ -154,7 +154,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "blink-app"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "blink-audio",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "blink-audio"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-ring",
  "blink-sys",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "blink-capture"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-ring",
  "blink-sys",
@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "blink-config"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-sys",
  "known-folders",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "blink-encode"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-ring",
  "blink-sys",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "blink-mux"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-ring",
  "thiserror 2.0.21",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "blink-ring"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "blink-sys"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-ring",
  "core-foundation-sys",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "blink-ui"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "blink-config",
  "blink-sys",
