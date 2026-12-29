@@ -4328,7 +4328,7 @@ Used by:
   symlink 0.1.0 (https://gitlab.com/chris-morgan/symlink)
   tempfile 3.27.0 (https://github.com/Stebalien/tempfile)
   thread_local 1.1.10 (https://github.com/Amanieu/thread_local-rs)
-  tray-icon 0.28.0 (https://github.com/tauri-apps/tray-icon)
+  tray-icon 0.29.0 (https://github.com/tauri-apps/tray-icon)
   unicode-properties 0.1.5 (https://github.com/unicode-rs/unicode-properties)
   unicode-segmentation 1.13.3 (https://github.com/unicode-rs/unicode-segmentation)
   uuid 1.29.3 (https://github.com/uuid-rs/uuid)
